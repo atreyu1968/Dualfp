@@ -273,7 +273,7 @@ if($role==='business_tutor'&&!in_array($view,['business_tutor','messages','signa
 if($view==='cv_download')cv_download($d,$dir);
 if($view==='download'){$doc=$d['docs'][$_GET['id']??'']??null;if(!$doc||!auth_doc($d,$doc))fail('Documento no autorizado',403);$path=$dir.'/files/'.$_GET['id'];if(!is_file($path))fail('Archivo no encontrado',404);download($doc['name'],file_get_contents($path),'application/octet-stream');}
 if($view==='agc_export'){$gid=(string)($_GET['g']??'');if(!in_array($role,['admin','tutor'],true))fail('Acceso no autorizado',403);download('contactos-'.$cid.'-'.$gid.'.csv',agc_csv($d,$cid,$gid),'text/csv; charset=utf-8');}
-if($view==='fc_group_export')fc_group_export($d,$cid,(string)($_GET['g']??''));if($view==='fc_print')fc_print($d,$cid);if($view==='fc_export')fc_export($d,$cid);if($view==='group_assign_export'){ga_assign_export($d,$cid,(string)($_GET['g']??''));}
+if($view==='fc_group_export')fc_group_export($d,$cid,(string)($_GET['g']??''));if($view==='fc_print')fc_print($d,$cid);if($view==='fc_consolidated_export')fc_consolidated_export($d,$cid);if($view==='fc_export')fc_export($d,$cid);if($view==='group_assign_export'){ga_assign_export($d,$cid,(string)($_GET['g']??''));}
 if($view==='teacher_export'){
  $gid=(string)($_GET['g']??'');tutor_scope($d,$cid,$gid);$c=course($d,$cid);$links=array_filter($d['links'][$cid]??[],fn($l)=>$l['group']===$gid);$rows=[['Razón social','Nombre comercial','Localidad','Estado','Plazas ofrecidas','Plazas confirmadas']];foreach($links as $id=>$l){$e=course_company_profile($d,$cid,(string)$id,$l);$rows[]=[$e['name'],$e['trade_name']??'',$e['zone'],$l['status'],$l['requested'],$l['confirmed']];}$st=[['Código','Nombre','Empresa','Residencia','Observaciones']];foreach($d['students'][$cid]??[] as $id=>$ss)if($ss['group']===$gid)$st[]=[$id,$ss['name'],isset($links[$ss['company']])?($links[$ss['company']]['snapshot']??company($d,$ss['company']))['name']:'',$ss['zone'],$ss['notes']];$files=['empresas.csv'=>csv($rows),'alumnado.csv'=>csv($st),'grupo.json'=>json_encode($c['groups'][$gid],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT)];$size=0;foreach($d['docs'] as $id=>$doc)if($doc['course']===$cid&&(isset($links[$doc['company']])||common_doc_active($doc))&&auth_doc($d,$doc)){$size+=$doc['size'];if($size>30*1024*1024)fail('El expediente supera 30 MB');$files[(common_doc_active($doc)?'documentacion-comun/':(dv_active($doc)?'documentos/':'versiones-archivadas/')).$id.'_'.safe_name($doc['name'])]=file_get_contents($dir.'/files/'.$id);}$files['agenda-contactos.csv']=agc_csv($d,$cid,$gid);$files['comunicaciones-internas.html']=msg_history_html($d,$cid,$links);download('expediente-'.$cid.'-'.$gid.'.zip',zip_bytes($files),'application/zip');
 }
@@ -345,7 +345,7 @@ function upload_form(string $cid,string $eid,array $options=[]): void {global $d
 <?php elseif($view==='shared_directory'): sd_ui($d,$cid); ?>
 <?php elseif($view==='migration'): mg_ui($d,$cid); ?>
 <?php elseif($view==='attendance'): fc_admin_dashboard($d,$cid); ?>
-<?php elseif($view==='integrity'): di_ui($d,$cid); di_service_ui($d,$cfg); ?>
+<?php elseif($view==='integrity'): di_ui($d,$cid);fc_history_audit_ui($d,$cid); di_service_ui($d,$cfg); ?>
 <?php elseif($view==='notifications'): nt_ui($d); ?>
 <?php elseif($view==='assistant'): ai_ui($d); ?>
 <?php elseif($view==='web_prospecting'): aw_ui($d); ?>

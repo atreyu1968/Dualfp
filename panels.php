@@ -1529,7 +1529,7 @@ function fc_pattern_ui(array $d,string $cid,string $sid,bool $ed):void{
 
 function fc_previous_ui(array $d,string $cid,string $sid):void{
  if(!in_array($_SESSION['role']??'',['admin','tutor'],true)||!at_scope($d,$cid,$sid))return;
- $st=$d['students'][$cid][$sid];$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>fc_previous_record($st,$r));if(!$rows)return;ksort($rows);
+ $st=$d['students'][$cid][$sid];echo '<p><a class="button secondary" href="'.h('?v=fc_consolidated_export&c='.rawurlencode($cid).'&student='.rawurlencode($sid)).'">Exportar expediente consolidado de asistencia (CSV)</a></p>';$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>fc_previous_record($st,$r));if(!$rows)return;ksort($rows);
  $ed=$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
  echo '<details><summary>Asistencias de asignaciones anteriores (solo centro)</summary><div class="scroll"><table><thead><tr><th>Fecha</th><th>Empresa</th><th>Estado</th><th>Minutos</th><th>Revisión</th></tr></thead><tbody>';
  foreach($rows as $day=>$r){$mid=master_id($r['company']);echo '<tr><td>'.h($day).'</td><td>'.h($d['companies'][$mid]['name']??$mid).'</td><td>'.h($r['status']??'').'</td><td>'.h($r['minutes']??0).'</td><td>'.(!empty($r['reviewed'])?'Revisada':'Pendiente');if($ed&&empty($r['reviewed'])){form_start('fc_previous_review',['c'=>$cid,'student'=>$sid,'day'=>$day]);input('reason','Evidencia de la revisión','','text',true);end_form('Validar registro histórico');}echo '</td></tr>';}echo '</tbody></table></div></details>';
@@ -1600,4 +1600,39 @@ function fc_import_preview_ui(array $d,string $cid):void{
  foreach($plan as $day=>$r)echo '<tr><td>'.h($day).'</td><td>'.h($r['reason']).'</td><td>'.h($r['existing']===null?'Añadir':'Conservar: '.$r['existing']).'</td><td>'.h($r['records']).'</td></tr>';echo '</tbody></table></div>';
  form_start('fc_import_apply',['c'=>$cid,'batch'=>$b['token']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la incorporación de los nuevos días no lectivos.</label>';end_form('Confirmar importación');
  form_start('fc_import_apply',['c'=>$cid,'batch'=>$b['token'],'cancel'=>'yes']);end_form('Cancelar importación');echo '</section>';
+}
+
+/* Internal consolidated record. Never include historical information in company reports. */
+function fc_center_scope(array $d,string $cid,string $sid):bool{
+ return in_array($_SESSION['role']??'',['admin','tutor'],true)&&at_scope($d,$cid,$sid);
+}
+function fc_consolidated_rows(array $d,string $cid,string $sid):array{
+ if(!fc_center_scope($d,$cid,$sid))fail('Expediente no autorizado',403);
+ $st=$d['students'][$cid][$sid];$days=fc_dates($d,$cid,$sid);$records=$d['attendance'][$cid][$sid]??[];ksort($records);
+ $rows=[['Fecha','Alumno/a','Curso','Grupo actual','Empresa de la jornada','Asignación','Estado','Minutos efectivos','Revisión','Minutos computables','Observación de cómputo']];
+ foreach($records as $day=>$r){$old=fc_previous_record($st,$r);$mid=master_id((string)($r['company']??''));$actual=max(0,(int)($r['minutes']??0));$reviewed=!empty($r['reviewed']);$valid=fc_valid_date((string)$day)&&$day<=date('Y-m-d')&&($r['status']??'')==='Asistencia';
+ $count=$valid&&($old?$reviewed:isset($days[$day]))?$actual:0;
+ $why=!$valid?'Sin horas computables':($old?($reviewed?'Histórica revisada':'Histórica pendiente de revisión'):(isset($days[$day])?'Calendario actual':'Fuera del calendario actual; revisar'));
+ $rows[]=[$day,$st['name'],$cid,$d['courses'][$cid]['groups'][$st['group']]['name']??'',$d['companies'][$mid]['name']??($mid?:'Sin referencia'),$old?'Anterior':'Actual',$r['status']??'',$actual,$reviewed?'Revisada':'Pendiente',$count,$why];
+ }return $rows;
+}
+function fc_consolidated_export(array $d,string $cid):never{
+ $sid=(string)($_GET['student']??'');$rows=fc_consolidated_rows($d,$cid,$sid);
+ header('Cache-Control: no-store');download('expediente-asistencia-'.$cid.'-'.safe_name($sid).'.csv',csv($rows),'text/csv; charset=utf-8');
+}
+function fc_history_issues(array $d,string $cid):array{
+ $out=[];foreach($d['attendance'][$cid]??[] as $sid=>$records){$st=$d['students'][$cid][$sid]??null;
+ foreach($records as $day=>$r){$issues=[];$status=$r['status']??'';$m=(int)($r['minutes']??0);$lid=(string)($r['company']??'');
+ if(!$st)$issues[]='Alumno inexistente en el curso';
+ if(!fc_valid_date((string)$day)||!fc_period_valid($cid,(string)$day,(string)$day))$issues[]='Fecha fuera del curso o inválida';
+ if($lid===''||!isset($d['companies'][master_id($lid)]))$issues[]='Empresa sin referencia';
+ if(!in_array($status,['Asistencia','Ausencia justificada','Ausencia no justificada'],true)||$m<0||$m>1440||($status==='Asistencia'&&$m===0)||($status!=='Asistencia'&&$m!==0))$issues[]='Estado o minutos incompatibles';
+ if($st&&fc_previous_record($st,$r)&&empty($r['reviewed']))$issues[]='Asistencia histórica pendiente de revisión';
+ if($issues)$out[]=['student'=>(string)$sid,'day'=>(string)$day,'issues'=>$issues];
+ }}return $out;
+}
+function fc_history_audit_ui(array $d,string $cid):void{
+ require_admin();$rows=fc_history_issues($d,$cid);echo '<section class="card"><h2>Integridad del histórico de asistencia</h2><p>'.h(count($rows)).' jornadas con incidencias. Diagnóstico de solo lectura; no modifica ni elimina registros.</p>';
+ if(!$rows){echo '<p>Sin incidencias detectadas por estas reglas.</p></section>';return;}
+ echo '<div class="scroll"><table><thead><tr><th>Alumno/a</th><th>Fecha</th><th>Incidencia</th></tr></thead><tbody>';foreach($rows as $r){$st=$d['students'][$cid][$r['student']]??[];echo '<tr><td>'.h($st['name']??$r['student']).'</td><td>'.h($r['day']).'</td><td>'.h(implode(' · ',$r['issues'])).'</td></tr>';}echo '</tbody></table></div></section>';
 }

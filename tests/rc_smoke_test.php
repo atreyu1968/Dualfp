@@ -164,3 +164,11 @@ $plan=fc_import_plan($fixture,$c,['2027-01-08'=>'Motivo nuevo','2027-01-09'=>'Fe
 rc_check($plan['2027-01-08']['existing']==='Motivo existente'&&$plan['2027-01-09']['existing']===null,'Previsualizacion conserva exclusiones existentes');
 rc_check($plan['2027-01-08']['records']>0,'Previsualizacion avisa de asistencias registradas');
 rc_check(!isset($fixture['feoe_calendar'][$c]['closed_days']['2027-01-09']),'Previsualizacion no altera calendario');
+
+$_SESSION=['role'=>'admin'];$d['attendance'][$c]['A01']['2027-01-08']=['company'=>'old-company','status'=>'Asistencia','minutes'=>180,'reviewed'=>true];
+$d['attendance'][$c]['A01']['2027-01-11']=['company'=>'old-company','status'=>'Asistencia','minutes'=>120,'reviewed'=>false];
+$rows=fc_consolidated_rows($d,$c,'A01');$by=array_column(array_slice($rows,1),null,0);
+rc_check($by['2027-01-08'][9]===180&&$by['2027-01-11'][9]===0,'Expediente computa solo horas historicas revisadas');
+rc_check(count(fc_history_issues($d,$c))>0,'Diagnostico detecta referencias historicas pendientes');
+$_SESSION=['role'=>'company'];rc_check(!fc_center_scope($d,$c,'A01'),'Expediente consolidado excluye perfil empresa');
+$_SESSION=['role'=>'admin'];
