@@ -11,6 +11,11 @@ if ! command -v git >/dev/null; then
   apt-get update
   apt-get install -y git ca-certificates
 fi
+if ! command -v pdfsig >/dev/null; then
+  apt-get update
+  apt-get install -y poppler-utils
+fi
+command -v pdfsig >/dev/null || { echo 'No se pudo instalar pdfsig' >&2; exit 1; }
 WORK=$(mktemp -d /tmp/fpdual-update.XXXXXX)
 BACKUP=''
 APACHE=0
