@@ -113,3 +113,5 @@ document.querySelectorAll('.location-cascade').forEach(box=>{const cat=JSON.pars
 })();
 
 (function(){const q=document.getElementById('ga-geo-search');if(!q)return;const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();q.addEventListener('input',()=>document.querySelectorAll('#ga-geo-sites tbody tr').forEach(r=>r.hidden=!norm(r.textContent).includes(norm(q.value))));})();
+
+(function(){const q=document.getElementById('ga-geo-search');if(!q)return;for(const b of document.querySelectorAll('[data-ga-region]'))b.addEventListener('click',()=>{q.value=b.dataset.gaRegion;q.dispatchEvent(new Event('input'));q.scrollIntoView({block:'nearest'});});})();

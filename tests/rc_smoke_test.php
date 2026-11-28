@@ -34,4 +34,15 @@ rc_check(count(array_filter(array_keys($items),fn($key)=>str_starts_with($key,'c
 $d['accounts']['other']=['role'=>'company','company'=>'unknown'];
 rc_check(!nt_items($d,'other','company'),'Avisos aislados por empresa');
 rc_check(str_contains(pc_next_step(['status'=>'Rebotado','previous'=>[]]),'No enviar'),'Recomendacion de prospeccion segura');
+// Mobility and geographic planning, using isolated fictitious records.
+$st=['municipality'=>'Guía de Isora','feoe_mobility'=>['transport'=>'public','preferred'=>'Guía de Isora','restriction'=>'municipality']];
+$geo=['name'=>'Prueba','zone'=>'Adeje','sites'=>['s1'=>['name'=>'Sede 1','municipality'=>'Guía de Isora'],'s2'=>['name'=>'Sede 2','municipality'=>'Adeje']]];
+rc_check(ga_student_municipality($st)===location_norm('Guía de Isora'),'Municipio de residencia normalizado');
+rc_check(ga_mobility_allowed($st,$geo,'s1'),'Centro compatible con restriccion');
+rc_check(!ga_mobility_allowed($st,$geo,'s2'),'Centro fuera de restriccion excluido');
+rc_check(!ga_mobility_allowed($st,$geo,''),'Centro no determinado excluido');
+rc_check(count(ga_company_locations($geo))===2,'Localizaciones de centros independientes');
+$rev=ga_assign_revision($d,$c,$g);$d['students'][$c]['A01']['feoe_mobility']=$st['feoe_mobility'];
+rc_check($rev!==ga_assign_revision($d,$c,$g),'Revision detecta cambios de movilidad');
+rc_check(str_contains(ga_geo_destination($geo,$geo['sites']['s1']),'Guía de Isora'),'Destino empresarial localizado');
 echo "Prueba RC finalizada".PHP_EOL;
