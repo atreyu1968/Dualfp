@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FP Dual Conecta A&G: actualizacion controlada de la instalacion 3.6.
+# DualFP Conecta A&G: actualizacion controlada de la version 4.0 RC3.
 set -Eeuo pipefail
 umask 077
 [[ $EUID -eq 0 ]] || { echo 'Ejecute con sudo.' >&2; exit 1; }
@@ -16,6 +16,11 @@ if ! command -v pdfsig >/dev/null; then
   apt-get install -y poppler-utils
 fi
 command -v pdfsig >/dev/null || { echo 'No se pudo instalar pdfsig' >&2; exit 1; }
+# mbstring is used by document batches and the public revision check.
+if ! php -r 'exit(extension_loaded("mbstring")?0:1);'; then
+  apt-get update
+  apt-get install -y php-mbstring
+fi
 WORK=$(mktemp -d /tmp/fpdual-update.XXXXXX)
 BACKUP=''
 APACHE=0

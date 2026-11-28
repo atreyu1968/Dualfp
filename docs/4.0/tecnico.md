@@ -1,7 +1,7 @@
 # Manual técnico de Ubuntu y recuperación
 
 ## Arquitectura
-Ubuntu Server 24.04 LTS recomendado, Apache, PHP 8.1 o superior, extensiones curl, fileinfo, iconv, openssl y session. No requiere MySQL. Código en /var/www/fpdual; configuración privada /etc/fpdual/config.php; datos /var/lib/fpdual; trabajador /usr/local/lib/fpdual/worker.php. El temporizador systemd se programa cada minuto. El acceso web requiere HTTPS. Consulte el [README principal](../../README.md) para instalación, proxy de confianza y Cloudflare Tunnel. No desactive TLS.
+Ubuntu Server 24.04 LTS recomendado, Apache, PHP 8.1 o superior, extensiones curl, fileinfo, iconv, openssl, session, mbstring y sodium; Poppler (pdfsig) para el diagnóstico local de firmas. No requiere MySQL. Código en /var/www/fpdual; configuración privada /etc/fpdual/config.php; datos /var/lib/fpdual; trabajador /usr/local/lib/fpdual/worker.php. El temporizador systemd se programa cada minuto. El acceso web requiere HTTPS. Consulte el [README principal](../../README.md) para instalación, proxy de confianza y Cloudflare Tunnel. No desactive TLS.
 
 ## Instalación nueva
 En servidor dedicado, con DNS y acceso a Internet, revise las instrucciones del README y el instalador antes de ejecutarlo como root. Configure dominio y certificado; cree credenciales administrativas robustas. Configure Resend desde la interfaz, no desde repositorios. No use un seed privado en un repositorio público.

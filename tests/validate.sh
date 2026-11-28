@@ -4,7 +4,7 @@ set -Eeuo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 command -v php >/dev/null || { echo 'PHP CLI no disponible' >&2; exit 1; }
-php -r 'if(PHP_VERSION_ID<80100){fwrite(STDERR,"PHP 8.1 o superior requerido\n");exit(1);}foreach(["curl","fileinfo","iconv","openssl","session"] as $e)if(!extension_loaded($e)){fwrite(STDERR,"Extension ausente: ".$e."\n");exit(1);}'
+php -r 'if(PHP_VERSION_ID<80100){fwrite(STDERR,"PHP 8.1 o superior requerido\n");exit(1);}foreach(["curl","fileinfo","iconv","openssl","session","mbstring","sodium"] as $e)if(!extension_loaded($e)){fwrite(STDERR,"Extension ausente: ".$e."\n");exit(1);}'
 echo '=== Sintaxis PHP ==='
 for f in *.php ubuntu/*.php tests/*.php; do php -l "$f"; done
 echo '=== Sintaxis Bash ==='

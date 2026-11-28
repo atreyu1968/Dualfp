@@ -1,6 +1,6 @@
-# FP Dual Conecta A&G 4.0 RC · Ubuntu y Resend
+# FP Dual Conecta A&G 4.0 RC3 · Ubuntu y Resend
 
-**Documentación vigente:** [Manuales 4.0 RC](docs/4.0/README.md). La versión estable está pendiente de aceptación. Consulte también las instrucciones históricas de instalación y mantenimiento que siguen a continuación.
+**Documentación vigente:** [Manuales 4.0 RC3](docs/4.0/README.md). La versión estable está pendiente de aceptación. Consulte también las instrucciones históricas de instalación y mantenimiento que siguen a continuación.
 
 **Revisión del 26/11/2026:** consulte [AUDITORIA.md](AUDITORIA.md) para conocer los resultados de las pruebas, las correcciones y las verificaciones pendientes en Ubuntu.
 

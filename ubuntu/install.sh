@@ -13,10 +13,11 @@ if [[ -f /etc/fpdual/config.php && -f /var/www/fpdual/index.php && -f /usr/local
 fi
 cd "$(dirname "$0")/.."
 apt-get update
-apt-get install -y apache2 libapache2-mod-php php-cli php-curl php-common ca-certificates unzip openssl
+apt-get install -y apache2 libapache2-mod-php php-cli php-curl php-common php-mbstring ca-certificates unzip openssl poppler-utils
 for f in *.php ubuntu/*.php; do php -l "$f" >/dev/null; done
 bash ubuntu/landing-assets.sh --check-source
-php -r 'foreach (["curl","fileinfo","iconv","openssl","session"] as $ext) { if (!extension_loaded($ext)) { fwrite(STDERR,"Extension PHP ausente: $ext\n"); exit(1); } }'
+bash tests/validate.sh
+php -r 'foreach (["curl","fileinfo","iconv","openssl","session","mbstring","sodium"] as $ext) { if (!extension_loaded($ext)) { fwrite(STDERR,"Extension PHP ausente: $ext\n"); exit(1); } }'
 install -d -m 0755 /var/www/fpdual
 install -d -o www-data -g www-data -m 0700 /var/lib/fpdual
 install -d -o root -g www-data -m 0750 /etc/fpdual

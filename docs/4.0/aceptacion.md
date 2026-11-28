@@ -1,4 +1,4 @@
-# Protocolo de aceptación 4.0 RC
+# Protocolo de aceptación 4.0 RC3
 
 Estado inicial: pendiente de ejecutar en entorno de ensayo/servidor. No certificar la versión estable sin resultados. Utilizar exclusivamente datos ficticios, correo de pruebas y copias aisladas.
 
@@ -26,5 +26,13 @@ Estado inicial: pendiente de ejecutar en entorno de ensayo/servidor. No certific
 | A20 | Actualización con prueba RC fallida | No sustituye código de producción |
 | A21 | Recuperación de copia en entorno aislado | Datos y documentos íntegros, permisos correctos |
 | A22 | Vista móvil y escritorio | Formularios legibles y navegación operativa |
+| A23 | Centro técnico y consulta manual GitHub | Revisión instalada identificada y comparación prudente; sin secretos |
+| A24 | Trabajador con último intento fallido | Estado de error visible incluso si hubo ejecución reciente |
+| A25 | Correo aceptado sin evento de entrega | No se presenta como entregado |
+| A26 | Copia de actualización y recibo | Archivo privado y recibo legible sin secretos; comprobar antigüedad |
+| A27 | Archivo ficticio alterado o ausente | Diagnóstico lo detecta y la descarga protegida falla |
+| A28 | Sesión de cuenta reasignada o revocada | Acceso invalidado |
+| A29 | Documento común sustituido | Empresa no accede; centro conserva historial |
+| A30 | Actualización y arranque de servicios en entorno aislado | Conservación de datos, permisos y revisión; verificar correo simulado |
 
 Para cada prueba registre fecha, revisión Git, entorno, perfil, resultado (aprobada/fallida/no ejecutada) y evidencia anonimizada. Las comprobaciones de correo real y restauración en producción requieren autorización separada. No se presupone que los tests publicados hayan sido ejecutados.

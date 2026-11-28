@@ -29,4 +29,5 @@ if [[ -e /etc/fpdual/config.php ]]; then
   echo 'Instalacion anterior incompleta: se intentara terminar sin sustituir la cuenta ni los datos.'
 fi
 bash ubuntu/install.sh "${SEED_ARGS[@]}"
-printf '%s\n' "$(git rev-parse HEAD)" >/usr/local/lib/fpdual/revision
+printf '%s\n' "$(git rev-parse HEAD)" > "$WORK/revision"
+install -o root -g root -m 0644 "$WORK/revision" /usr/local/lib/fpdual/revision

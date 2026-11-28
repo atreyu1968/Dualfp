@@ -17,7 +17,7 @@ jobs:
       - name: PHP CLI and extensions
         run: |
           sudo apt-get update
-          sudo apt-get install -y php-cli php-curl php-common
+          sudo apt-get install -y php-cli php-curl php-common php-mbstring
       - name: Validate source and regression suites
         run: bash tests/validate.sh
   http-validation:
@@ -30,6 +30,6 @@ jobs:
       - name: PHP and isolated HTTP test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y php-cli php-curl php-common python3-requests python3-bs4
+          sudo apt-get install -y php-cli php-curl php-common php-mbstring python3-requests python3-bs4
       - name: Run HTTP regression suites
         run: bash tests/validate_http.sh
