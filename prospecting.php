@@ -68,7 +68,7 @@ function pc_approve(array &$d):string{
  $lid=group_link($d['links'][$cid]??[],$eid,$r['group']);sd_offer($d,$cid,$eid,['group_interest'=>$r['group'],'requested'=>$r['requested'],'source'=>'Interés web revisado','note'=>$r['notes']??'']);
  $d['interest_evidence'][$id]=['email'=>$r['email'],'company'=>$eid,'course'=>$cid,'group'=>$r['group'],'created'=>$r['created'],'verified_at'=>$r['verified_at'],'approved_at'=>date(DATE_ATOM),'reviewed_at'=>$r['reviewed_at']??'','review_note'=>$r['review_note']??'','optin'=>!empty($r['verified_at'])&&$r['optin'],'text'=>$r['consent_text'],'privacy'=>$r['privacy_text'],'center'=>$r['center']];
  if(!empty($r['verified_at'])&&$r['optin']&&!isset($d['campaign_optouts'][$r['email']]))$d['campaign_permissions'][$eid][$r['email']]=['allowed'=>true,'evidence'=>'Formulario público verificado '.$r['verified_at'].'. '.$r['consent_text'].' Referencia '.$id,'at'=>date(DATE_ATOM),'source'=>'interest','reference'=>$id];
- unset($d['interest_requests'][$id]);audit($d,'Interés empresarial aprobado',$cid,$lid);flash('Solicitud incorporada; las plazas confirmadas no se han modificado.');return '?v=interests&c='.rawurlencode($cid);
+ unset($d['interest_requests'][$id]);audit($d,'Interés empresarial aprobado',$cid,$eid);flash('Solicitud incorporada; las plazas confirmadas no se han modificado.');return '?v=interests&c='.rawurlencode($cid);
 }
 function pc_verify_ui(array $d):void{
  $t=is_string($_GET['t']??null)?$_GET['t']:'';$id=pc_find($d,$t);
