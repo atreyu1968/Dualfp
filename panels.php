@@ -597,7 +597,7 @@ function bt_student(array $d,array $a,string $cid,string $sid,string $eid=''):bo
 }
 function bt_current(array $d):array{return $d['accounts'][$_SESSION['account']??'']??[];}
 function bt_doc(array $d,array $doc):bool{
- $a=bt_current($d);if(!bt_valid($d,$a)||empty($doc['shared'])||!dv_active($doc))return false;$cid=$doc['course'];
+ $a=bt_current($d);if(!bt_valid($d,$a)||empty($doc['shared'])||!dv_active($doc)||!ga_document_current($d,$doc))return false;$cid=$doc['course'];
  if(($doc['scope']??'')==='course_common'){foreach($d['students'][$cid]??[] as $sid=>$st)if(bt_student($d,$a,$cid,(string)$sid))return true;return false;}
  return !empty($doc['student'])&&bt_student($d,$a,$cid,$doc['student'],$doc['company']);
 }
@@ -1252,7 +1252,7 @@ function fc_action(string $action,array &$d):string{
 function fc_closed_ui(array $d,string $cid,bool $ed):void{
  echo '<section class="card"><h2>Días no lectivos del centro</h2><p>Se excluyen de todas las jornadas individuales. Introduzca los festivos y días no lectivos aplicables al centro.</p>';
  $rows=$d['feoe_calendar'][$cid]['closed_days']??[];ksort($rows);foreach($rows as $day=>$reason){echo '<p>'.h($day.' · '.$reason).'</p>';if($ed){form_start('fc_closed',['c'=>$cid,'day'=>$day,'remove'=>'yes']);end_form('Retirar exclusión');}}
- if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');echo '<details><summary>Importar calendario en bloque (CSV)</summary><p>Copie las filas de un CSV UTF-8 separado por punto y coma: fecha;motivo. Una fila por día, AAAA-MM-DD. Las fechas existentes se conservan; no se borran registros.</p>';form_start('fc_import',['c'=>$cid]);area('calendar_csv','Contenido CSV','fecha;motivo');end_form('Validar e incorporar fechas');echo '</details>';}echo '</section>';
+ if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');echo '<details><summary>Importar calendario en bloque (CSV)</summary><p>Copie las filas de un CSV UTF-8 separado por punto y coma: fecha;motivo. Una fila por día, AAAA-MM-DD. Las fechas existentes se conservan; no se borran registros.</p>';form_start('fc_import',['c'=>$cid]);area('calendar_csv','Contenido CSV','fecha;motivo');end_form('Validar e incorporar fechas');echo '</details><details><summary>Importar calendario ICS</summary><p>Utilice un calendario exclusivo de días no lectivos. Solo se importan eventos explícitos de día completo; el final de un evento de varios días es exclusivo. Las recurrencias deben exportarse como eventos individuales.</p>';form_start('fc_import',['c'=>$cid,'calendar_format'=>'ics']);area('calendar_ics','Contenido del archivo ICS');echo '<label class="check"><input type="checkbox" name="confirm_ics" value="yes" required> Confirmo que todos los eventos de día completo de este calendario representan días no lectivos.</label>';end_form('Validar e incorporar ICS');echo '</details>';}echo '</section>';
 }
 function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
  if(!fc_group_scope($d,$cid,$gid))return;$week=$d['feoe_calendar'][$cid]['groups'][$gid]['week']??[];
@@ -1312,11 +1312,11 @@ function fc_parse_csv(string $raw,string $cid):array{
 }
 function fc_import(array &$d):string{
  require_admin();$cid=field('c');if($cid!==$d['settings']['active'])fail('Solo curso activo',403);editable($d,$cid);
- $raw=$_POST['calendar_csv']??null;if(!is_string($raw))fail('CSV inválido');
- try{$rows=fc_parse_csv($raw,$cid);}catch(InvalidArgumentException $e){fail($e->getMessage());}
+ $format=field('calendar_format')?:'csv';if(!in_array($format,['csv','ics'],true))fail('Formato inválido');$raw=$_POST[$format==='ics'?'calendar_ics':'calendar_csv']??null;if(!is_string($raw))fail('Calendario inválido');
+ $ignored=0;try{if($format==='ics'){if(field('confirm_ics')!=='yes')fail('Confirme que todos los eventos de día completo son exclusiones');$parsed=fc_parse_ics($raw,$cid);$rows=$parsed['days'];$ignored=$parsed['ignored'];}else $rows=fc_parse_csv($raw,$cid);}catch(InvalidArgumentException $e){fail($e->getMessage());}
  $old=$d['feoe_calendar'][$cid]['closed_days']??[];$added=0;$skipped=0;
  foreach($rows as $day=>$reason){if(isset($old[$day])){$skipped++;continue;}$d['feoe_calendar'][$cid]['closed_days'][$day]=$reason;$d['feoe_calendar_history'][$cid][]=['action'=>'fc_import','day'=>$day,'before'=>null,'after'=>$reason,'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];$added++;}
- audit($d,'Importación calendario FEOE: '.$added.' nuevas fechas',$cid);flash($added.' días incorporados; '.$skipped.' fechas existentes conservadas. No se eliminan asistencias previas.');return '?v=courses&c='.rawurlencode($cid);
+ audit($d,'Importación calendario FEOE: '.$added.' nuevas fechas',$cid);flash($added.' días incorporados; '.$skipped.' fechas existentes conservadas; '.$ignored.' eventos ignorados. No se eliminan asistencias previas.');return '?v=courses&c='.rawurlencode($cid);
 }
 function fc_read_scope(array $d,string $cid,string $sid):bool{
  if(at_scope($d,$cid,$sid))return true;$s=$d['students'][$cid][$sid]??[];$lid=(string)($s['company']??'');
@@ -1424,4 +1424,35 @@ function fc_print(array $d,string $cid):never{
  foreach(array_slice($rows,1) as $r)echo '<tr><td>'.h($r[0]).'</td><td>'.h(fc_h((int)$r[3])).'</td><td>'.h($r[4]).'</td><td>'.h($r[5]===''?'—':fc_h((int)$r[5])).'</td><td>'.h($r[6]).'</td></tr>';echo '</tbody></table><h2>Resumen mensual</h2><dl>';
  foreach(['Programadas'=>'planned','Realizadas en calendario'=>'done','Revisadas'=>'reviewed','Tiempo no realizado'=>'absent','Vencidas sin registrar'=>'pending','Futuras'=>'future','Históricas fuera del calendario'=>'outside'] as $label=>$k)echo '<div><dt>'.h($label).'</dt><dd>'.h(fc_h($sum[$k])).'</dd></div>';
  echo '</dl><p><small>Las jornadas sin registrar no se consideran faltas. Las horas fuera del calendario actual se muestran separadamente. Documento interno de seguimiento; no sustituye los documentos oficiales ni acredita por sí mismo la superación de la FEOE.</small></p><div class="sign"><div>Tutor/a de empresa</div><div>Tutor/a docente</div></div></body></html>';exit;
+}
+
+/* Strict import of explicit, all-day school closures; DTEND is exclusive. */
+function fc_parse_ics(string $raw,string $cid):array{
+ if(strlen($raw)>250000||!preg_match('//u',$raw))throw new InvalidArgumentException('ICS inválido o demasiado grande');
+ if(!preg_match('/^(20\d{2})-(20\d{2})$/D',$cid,$years)||(int)$years[2]!==((int)$years[1]+1))throw new InvalidArgumentException('Curso inválido');
+ $from=$years[1].'-09-01';$to=$years[2].'-08-31';
+ $raw=preg_replace('/^\xEF\xBB\xBF/','',$raw);$raw=str_replace(["\r\n","\r"],"\n",$raw);$raw=preg_replace("/\n[ \t]/",'',$raw);
+ $lines=explode("\n",trim($raw));if(strtoupper(trim($lines[0]??''))!=='BEGIN:VCALENDAR'||strtoupper(trim(end($lines)))!=='END:VCALENDAR')throw new InvalidArgumentException('Se requiere un calendario VCALENDAR completo');
+ $event=null;$out=[];$ignored=0;$count=0;
+ $parse=function(string $value):string{if(!preg_match('/^(\d{4})(\d{2})(\d{2})$/D',$value,$m))return ''; $date=$m[1].'-'.$m[2].'-'.$m[3];return cv_date($date)?$date:'';};
+ foreach($lines as $line){
+  if(strtoupper($line)==='BEGIN:VEVENT'){if($event!==null)throw new InvalidArgumentException('VEVENT anidado');$event=[];if(++$count>1000)throw new InvalidArgumentException('Demasiados eventos');continue;}
+  if(strtoupper($line)==='END:VEVENT'){
+   if($event===null)throw new InvalidArgumentException('Evento incompleto');
+   if(isset($event['RRULE'])||isset($event['RDATE'])||isset($event['EXDATE'])||isset($event['RECURRENCE-ID']))throw new InvalidArgumentException('Exporte las recurrencias como eventos individuales antes de importar');
+   if(strtoupper($event['STATUS'][1]??'')==='CANCELLED'||!isset($event['DTSTART'])||!preg_match('/(?:^|;)VALUE=DATE(?:;|$)/i',$event['DTSTART'][0])){$ignored++;$event=null;continue;}
+   if(isset($event['DURATION']))throw new InvalidArgumentException('Use DTEND para indicar el final de una exclusión de varios días');
+   $start=$parse($event['DTSTART'][1]);$end=isset($event['DTEND'])?$parse($event['DTEND'][1]):($start?date('Y-m-d',strtotime($start.' +1 day')):'');
+   if(isset($event['DTEND'])&&!preg_match('/(?:^|;)VALUE=DATE(?:;|$)/i',$event['DTEND'][0]))throw new InvalidArgumentException('DTEND debe ser de día completo');
+   if(!$start||!$end||$end<=$start)throw new InvalidArgumentException('Fechas ICS inválidas');
+   $reason=trim(strtr($event['SUMMARY'][1]??'', ['\\n'=>' ','\\N'=>' ','\\,'=>',','\\;'=>';','\\\\'=>'\\']));
+   if($reason===''||strlen($reason)>300)throw new InvalidArgumentException('Evento sin título válido');
+   $day=max($start,$from);$limit=min($end,date('Y-m-d',strtotime($to.' +1 day')));
+   if($day>=$limit){$ignored++;$event=null;continue;}
+   for(;$day<$limit;$day=date('Y-m-d',strtotime($day.' +1 day'))){if(isset($out[$day])&&$out[$day]!==$reason)throw new InvalidArgumentException('Eventos solapados con distintos motivos: '.$day);$out[$day]=$reason;}
+   $event=null;continue;
+  }
+  if($event===null)continue;$parts=explode(':',$line,2);if(count($parts)!==2)continue;$key=strtoupper(explode(';',$parts[0],2)[0]);if(in_array($key,['DTSTART','DTEND','SUMMARY','STATUS','RRULE','RDATE','EXDATE','RECURRENCE-ID','DURATION'],true)){if(isset($event[$key]))throw new InvalidArgumentException('Propiedad duplicada: '.$key);$event[$key]=[$parts[0],$parts[1]];}
+ }
+ if($event!==null||!$out||count($out)>366)throw new InvalidArgumentException('No hay días completos válidos en el curso o el calendario está incompleto');ksort($out);return ['days'=>$out,'ignored'=>$ignored];
 }

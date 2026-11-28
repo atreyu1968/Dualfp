@@ -112,3 +112,10 @@ $_SESSION=['role'=>'company','company'=>master_id($e)];rc_check(!fc_group_scope(
 $tot=fc_month_totals([['Fecha','Alumno/a','Grupo','Minutos previstos','Estado','Minutos efectivos','Revisión'],['2027-01-01','A','G',360,'Asistencia',180,'Revisada'],['2027-01-02','A','G',360,'Sin registrar','',''],['2027-01-03','A','G',360,'Prevista','',''],['2027-01-04','A','G',0,'Fuera del calendario actual · Asistencia',60,'Revisada']]);
 rc_check($tot['planned']===1080&&$tot['done']===180&&$tot['reviewed']===180,'Parte imprimible calcula horas del mes');
 rc_check($tot['pending']===360&&$tot['future']===360&&$tot['absent']===180&&$tot['outside']===60,'Parte imprimible separa incidencias y horas historicas');
+
+$ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261224\r\nDTEND;VALUE=DATE:20261227\r\nSUMMARY:Vacaciones\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20270108T100000Z\r\nSUMMARY:Reunion\r\nEND:VEVENT\r\nEND:VCALENDAR";
+$parsed=fc_parse_ics($ics,$c);
+rc_check(count($parsed['days'])===3&&isset($parsed['days']['2026-12-26'])&&!isset($parsed['days']['2026-12-27']),'ICS DTEND exclusivo y fechas multiples');
+rc_check($parsed['ignored']===1&&!isset($parsed['days']['2027-01-08']),'ICS ignora evento con horario');
+try{fc_parse_ics(str_replace('SUMMARY:Vacaciones',"SUMMARY:Vacaciones\r\nRRULE:FREQ=YEARLY",$ics),$c);rc_check(false,'Rechaza recurrencia');}catch(InvalidArgumentException $ex){rc_check(true,'Rechaza recurrencia');}
+try{fc_parse_ics(str_replace('20261224','20261232',$ics),$c);rc_check(false,'Rechaza fecha ICS imposible');}catch(InvalidArgumentException $ex){rc_check(true,'Rechaza fecha ICS imposible');}
