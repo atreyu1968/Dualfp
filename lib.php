@@ -293,7 +293,7 @@ function fc_pending_days(array $d,string $cid,string $sid,string $today):array{
  foreach(fc_dates($d,$cid,$sid) as $day=>$m){if($day>=$today)continue;$r=$d['attendance'][$cid][$sid][$day]??[];if(!fc_previous_record($st,$r)&&(($r['company']??null)!==$st['company']||!in_array($r['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true)))$out[$day]=$m;}return $out;
 }
 function fc_recovery_current(array $st,array $r):bool{
- return !empty($st['company'])&&($r['company']??null)===$st['company']&&($r['tutor']??'')===($st['tutor']??'')&&($r['group']??'')===($st['group']??'');
+ return empty($r['assignment_ended_at'])&&!empty($st['company'])&&($r['company']??null)===$st['company']&&($r['tutor']??'')===($st['tutor']??'')&&($r['group']??'')===($st['group']??'');
 }
 
 /* Individual schedule overrides only the recurring pattern; dated exceptions remain independent. */

@@ -222,3 +222,7 @@ try{
  rc_check(private_document_bytes($tmp,$id,hash('sha256','bad'))===null,'Lectura bloquea contenido alterado');
  rc_check(private_document_bytes($tmp,$sym)===null&&private_document_bytes($tmp,'../invalid')===null,'Lectura bloquea enlaces simbolicos y rutas invalidas');
 }finally{foreach(glob($tmp.'/files/*')?:[] as $f)unlink($f);rmdir($tmp.'/files');rmdir($tmp);}
+
+$stRecovery=['company'=>'T1','tutor'=>'t1','group'=>'g1'];$recRecovery=$stRecovery+['state'=>'Pendiente'];
+rc_check(fc_recovery_current($stRecovery,$recRecovery),'Recuperacion de asignacion vigente');
+$recRecovery['assignment_ended_at']='2026-11-28';rc_check(!fc_recovery_current($stRecovery,$recRecovery),'Retorno a empresa no reactiva recuperacion archivada');

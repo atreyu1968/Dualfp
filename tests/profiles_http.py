@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as td:
    def db():return json.loads((data/'data.json').read_text())
    def get(s,v,**kw):return s.get(base,params={'v':v,**kw},timeout=10)
    def post(s,action,expect=200,**kw):
-    csrf=BeautifulSoup(get(s,'login').text,'html.parser').select_one('input[name=csrf]')['value'];r=s.post(base,data={'action':action,'csrf':csrf,**kw},timeout=10);check(r.status_code==expect,action+' HTTP '+str(expect));return r
+    csrf=BeautifulSoup(get(s,'login').text,'html.parser').select_one('input[name=csrf]')['value'];r=s.post(base,data={'action':action,'csrf':csrf,**kw},timeout=10);check(r.status_code==expect,action+' HTTP '+str(expect)+' recibido '+str(r.status_code)+' '+BeautifulSoup(r.text,'html.parser').get_text(' ',strip=True)[:350]);return r
    post(a,'login',email='admin@example.org',password=pw)
    d=db();e1,e2=list(d['companies'])[:2]
    d['courses'][c]['groups']['g2']=dict(d['courses'][c]['groups'][g],name='Grupo reservado')
@@ -92,6 +92,22 @@ with tempfile.TemporaryDirectory() as td:
    post(sessions['teacher'],'fc_closed',expect=403,c=c,day=day,reason='No autorizado')
    post(sessions['teacher'],'fc_student',expect=403,c=c,student='A02',day=day,minutes=0,reason='No autorizado')
    post(bt,'fc_student',expect=403,c=c,student='A01',day=day,minutes=0,reason='No autorizado')
+   # E4: individual schedule and recovery, preserving the original attendance.
+   future=(date.today()+timedelta(days=2)).isoformat()
+   week={'w'+str(i):'240' for i in range(1,8)}
+   post(a,'fc_pattern',c=c,student='A01',start=day,end=closed,reason='Horario individual ficticio',**week)
+   check(db()['feoe_calendar'][c]['students']['A01']['pattern']['week'][str(date.fromisoformat(day).isoweekday())]==240,'patrón individual persistido')
+   post(a,'fc_student',expect=409,c=c,student='A01',day=closed,minutes=120,reason='Festivo')
+   post(a,'fc_pattern',c=c,student='A01',remove='yes',reason='Restaurar grupo')
+   check('pattern' not in db()['feoe_calendar'][c]['students']['A01'] and db()['attendance'][c]['A01'][day]['minutes']==360,'restaurar patrón conserva asistencia previa')
+   post(bt,'fc_recovery_request',expect=409,c=c,student='A01',day='2099-01-01',minutes=120,reason='Fuera de curso')
+   post(bt,'fc_recovery_request',c=c,student='A01',day=future,minutes=120,reason='Recuperación ficticia')
+   d=db();rid=next(iter(d['feoe_recovery'][c]['A01']))
+   check(future not in d['feoe_calendar'][c]['students']['A01'].get('days',{}),'solicitar recuperación no modifica calendario')
+   post(bt,'fc_recovery_request',expect=409,c=c,student='A01',day=future,minutes=120,reason='Duplicada')
+   post(a,'fc_recovery_review',c=c,student='A01',record=rid,decision='Aprobada',note='Acuerdo ficticio')
+   d=db();check(d['feoe_calendar'][c]['students']['A01']['days'][future]['minutes']==120 and future not in d['attendance'][c]['A01'],'aprobar recuperación programa horas sin registrarlas como realizadas')
+   post(a,'fc_recovery_review',expect=409,c=c,student='A01',record=rid,decision='Aprobada',note='Duplicada')
    # Collective allocation: use the revision actually rendered by the server.
    teacher=sessions['teacher'];cotutor=sessions['cotutor'];company_session=sessions['company']
    def revision(session):
@@ -153,5 +169,7 @@ with tempfile.TemporaryDirectory() as td:
    r=get(sessions['teacher'],'download',id=own)
    check(r.url.endswith('?v=login') and r.content!=payload,'revocacion docente invalida sesion HTTP existente')
    log.seek(0);errors=log.read();check(not any(x in errors for x in ('PHP Fatal error','PHP Warning','PHP Parse error')),'sin errores PHP')
+  except Exception:
+   log.seek(0);print(log.read()[-12000:],flush=True);raise
   finally:srv.terminate();srv.wait(timeout=5)
 print('TOTAL',count)

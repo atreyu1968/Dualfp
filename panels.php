@@ -1161,6 +1161,7 @@ function ga_geo_overview(array $d,string $cid,string $gid,array $links,array $st
 function ga_record_change(array &$d,string $cid,string $sid,array $before,array $after,string $source):void{
  $keys=['company','site','tutor'];$old=[];$new=[];foreach($keys as $k){$old[$k]=(string)($before[$k]??'');$new[$k]=(string)($after[$k]??'');}
  if($old===$new)return;
+ if($old['company']!==''&&($old['company']!==$new['company']||$old['tutor']!==$new['tutor'])){foreach($d['feoe_recovery'][$cid][$sid]??[] as $rid=>$r)if(($r['state']??'')==='Pendiente'&&($r['company']??'')===$old['company']&&($r['tutor']??'')===$old['tutor']&&empty($r['assignment_ended_at']))$d['feoe_recovery'][$cid][$sid][$rid]['assignment_ended_at']=date(DATE_ATOM);}
  if($old['company']!==''&&$old['company']!==$new['company']){ga_archive_assignment_access($d,$cid,$sid,$old['company']);foreach($d['attendance'][$cid][$sid]??[] as $day=>$record)if(($record['company']??'')===$old['company']&&empty($record['assignment_ended_at']))$d['attendance'][$cid][$sid][$day]['assignment_ended_at']=date(DATE_ATOM);}
  $d['group_assignment_history'][$cid][$sid][]=['at'=>date(DATE_ATOM),'actor'=>ct_owner(),'before'=>$old,'after'=>$new,'source'=>$source];
 }
@@ -1274,7 +1275,7 @@ function fc_action(string $action,array &$d):string{
   $d['feoe_calendar'][$cid]['groups'][$gid]=['week'=>$week];
   $base=$role==='admin'?$base.'&record='.rawurlencode($gid):panel_url('teacher',$cid,'home',$gid);
  }elseif($action==='fc_student'){
-  if(!at_scope($d,$cid,$sid))fail('Alumno no autorizado',403);$day=field('day');if(!cv_date($day))fail('Fecha inválida');$old=$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null;
+  if(!at_scope($d,$cid,$sid))fail('Alumno no autorizado',403);$day=field('day');if(!cv_date($day)|| (field('remove')!=='yes'&&!fc_period_valid($cid,$day,$day)))fail('Fecha fuera del curso académico');$old=$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null;
   if(field('remove')==='yes')unset($d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]);else{$reason=field('reason',300);$minutes=integer('minutes',720);if(!$reason)fail('Indique motivo de la excepción');if($minutes&&isset($d['feoe_calendar'][$cid]['closed_days'][$day]))fail('Día no lectivo del centro',409);$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]=['minutes'=>$minutes,'reason'=>$reason];}
   $base=$role==='admin'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($d['students'][$cid][$sid]['group']).'&student='.rawurlencode($sid):panel_url('teacher',$cid,'students',$d['students'][$cid][$sid]['group']).'&sid='.rawurlencode($sid);
  }else fail('Acción inválida',404);
@@ -1388,7 +1389,7 @@ function fc_recovery_action(string $action,array &$d):string{
  if($action==='fc_recovery_request'){
   if($role!=='business_tutor')fail('Solo tutor empresarial',403);
   $day=field('day');$minutes=integer('minutes',720);$reason=field('reason',300);
-  if(!cv_date($day)||$day<$today||!$minutes||!$reason||isset($d['feoe_calendar'][$cid]['closed_days'][$day])||fc_minutes($d,$cid,$sid,$day)>0)fail('Seleccione una jornada futura libre y lectiva',409);
+  if(!fc_period_valid($cid,$day,$day)||$day<$today||!$minutes||!$reason||isset($d['feoe_calendar'][$cid]['closed_days'][$day])||fc_minutes($d,$cid,$sid,$day)>0)fail('Seleccione una jornada futura libre y lectiva',409);
   foreach($rows as $r)if(($r['state']??'')==='Pendiente'&&($r['day']??'')===$day&&fc_recovery_current($st,$r))fail('Ya existe una propuesta para esa fecha',409);
   $id=uid();$d['feoe_recovery'][$cid][$sid][$id]=['day'=>$day,'minutes'=>$minutes,'reason'=>$reason,'state'=>'Pendiente','company'=>$st['company'],'tutor'=>$st['tutor']??'','group'=>$st['group'],'by'=>ct_owner(),'at'=>date(DATE_ATOM)];
   $back='?v=business_tutor&c='.rawurlencode($cid);
@@ -1397,7 +1398,7 @@ function fc_recovery_action(string $action,array &$d):string{
   $id=field('record');$r=$rows[$id]??null;$decision=field('decision');$note=field('note',300);
   if(!$r||$r['state']!=='Pendiente'||!in_array($decision,['Aprobada','Rechazada'],true)||!$note)fail('Propuesta o decisión inválida',409);
   if($decision==='Aprobada'){
-   $day=$r['day'];if(!fc_recovery_current($st,$r)||$day<$today||isset($d['feoe_calendar'][$cid]['closed_days'][$day])||fc_minutes($d,$cid,$sid,$day)>0||isset($d['attendance'][$cid][$sid][$day]))fail('La asignación o la jornada ha cambiado; rechace o solicite una nueva propuesta',409);
+   $day=$r['day'];if(!fc_recovery_current($st,$r)||!fc_period_valid($cid,$day,$day)||$day<$today||isset($d['feoe_calendar'][$cid]['closed_days'][$day])||fc_minutes($d,$cid,$sid,$day)>0||isset($d['attendance'][$cid][$sid][$day]))fail('La asignación o la jornada ha cambiado; rechace o solicite una nueva propuesta',409);
    $old=$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null;$new=['minutes'=>$r['minutes'],'reason'=>'Recuperación aprobada: '.$r['reason']];
    $d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]=$new;$d['feoe_calendar_history'][$cid][]=['action'=>'fc_recovery_review','student'=>$sid,'group'=>$st['group'],'day'=>$day,'before'=>$old,'after'=>$new,'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];
   }

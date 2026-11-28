@@ -20,3 +20,6 @@ E1 superó [ambos trabajos CI](https://github.com/atreyu1968/Dualfp/actions/runs
 
 ## Estabilización E3: plazas y asignación del alumnado
 E2 superó [ambos trabajos CI](https://github.com/atreyu1968/Dualfp/actions/runs/46198081248) en 785d5f48365922acaf25bc5c0371302e96a16839. Se amplía profiles_http con revisiones obtenidas del formulario real, guardado colectivo atómico, límites de ocupación, permisos de grupo, centro inexistente, restricciones territoriales, edición concurrente de cotutores y alternativas entre grupos con capacidad global pactada. Los escenarios usan exclusivamente datos ficticios. El resultado depende de la ejecución CI de esta revisión.
+
+## Estabilización E4: calendario y recuperación
+La ejecución E3 46198294185 pasó las suites PHP, pero falló en el guardado colectivo válido de profiles_http; se amplía la información de diagnóstico de la prueba sin reducir sus exigencias. E4 incorpora pruebas del patrón individual, exclusión de festivos, conservación de asistencias, recuperación pendiente y aprobada, duplicados y límites del curso. Se corrige la admisión de fechas fuera del curso para nuevas excepciones y recuperaciones, y se archivan propuestas pendientes al cambiar empresa o tutor para que no se reactiven al regresar. Pendiente resultado CI.
