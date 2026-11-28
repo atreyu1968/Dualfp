@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as td:
             check(db()['campaign_permissions'][eid]['interest@example.org']['allowed'],'permiso automático')
             check(db()['interest_evidence'][rid]['verified_at'] and db()['interest_evidence'][rid]['text'],'evidencia y fecha conservadas')
             check(not any(k.split('~')[0]==eid for k in db()['links'][c]),'interés no vincula empresa a grupo');check(any(r['group_interest']==g and r['requested']==2 for r in db()['directory_offers'][c][eid].values()),'oferta independiente registrada')
-            check(not any(x['email']=='interest@example.org' for x in db()['accounts'].values()),'no crea cuenta')
+            check(not any(x['email']=='interest@example.org' for x in (db()['accounts'] or {}).values()),'no crea cuenta')
             check('interest@example.org' in get(a,'interests',c=c).text,'evidencia consultable')
             rid,vt=submit('without@example.org','Interés sin permiso')
             post(p,'pc_verify',token=vt);post(a,'pc_approve',id=rid,existing='',kind='Empresa')

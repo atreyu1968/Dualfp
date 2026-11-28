@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as td:
    submit('manual@example.org','Manual prueba');rid=next(iter(db()['interest_requests']));r=db()['interest_requests'][rid]
    check(r['manual_review'] and not r['verified_at'] and not r['optin'] and not r['token'],'solicitud manual no simula verificación ni consentimiento')
    check(not (data/'mail-test.jsonl').exists() and not db()['companies'],'sin correo ni ficha creada')
-   check('Pendiente de revisión manual' in get(a,'interests',c=c).text,'visible en bandeja administrativa')
+   check('Pendiente de revisión manual' in get(a,'interests',c=c).text,'estado visible en bandeja administrativa');check('Pendiente de revisión manual' in get(a,'interests',c=c,record=rid).text,'estado visible en ficha')
    post(a,'pc_approve',expect=400,id=rid,kind='Empresa');post(p,'pc_manual_review',expect=403,id=rid,confirmed='yes',review_note='Ficticio')
    post(a,'pc_manual_review',expect=400,id=rid,confirmed='no',review_note='Ficticio')
    post(a,'pc_manual_review',id=rid,confirmed='yes',review_note='Contacto telefónico ficticio para prueba')
