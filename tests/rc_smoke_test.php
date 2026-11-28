@@ -54,4 +54,6 @@ $_SESSION=['role'=>'admin'];ga_record_change($d,$c,'A02',['company'=>''],['compa
 rc_check(count($d['group_assignment_history'][$c]['A02'])===1,'Historico comun de asignaciones');
 ga_record_change($d,$c,'A02',['company'=>$e],['company'=>$e],'Ficha individual');
 rc_check(count($d['group_assignment_history'][$c]['A02'])===1,'No registra cambios inexistentes');
+$rev=ga_student_revision($d['students'][$c]['A01']);$d['students'][$c]['A01']['notes']='Cambio concurrente';rc_check($rev!==ga_student_revision($d['students'][$c]['A01']),'Revision de ficha individual');
+$rev=ga_assign_revision($d,$c,$g);$d['links'][$c][$e]['confirmed']=4;rc_check($rev!==ga_assign_revision($d,$c,$g),'Revision detecta cambios de capacidad');
 echo "Prueba RC finalizada".PHP_EOL;

@@ -1034,11 +1034,11 @@ function mg_ui(array $d,string $cid):void{
 
 /* Atomic group placement editor. No academic assessment or official submission. */
 function ga_assign_revision(array $d,string $cid,string $gid):string{
- $rows=[];foreach($d['students'][$cid]??[] as $sid=>$s)if(($s['group']??'')===$gid)$rows[$sid]=[$s['company']??'',$s['site']??'',$s['tutor']??'',ga_mobility($s)];
- return hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR));
+ $rows=[];foreach($d['students'][$cid]??[] as $sid=>$s)if(($s['group']??'')===$gid)$rows[$sid]=[$s['company']??'',$s['site']??'',$s['tutor']??'',ga_mobility($s),$s['municipality']??'',$s['zone']??'',$s['locality']??''];$links=[];foreach($d['links'][$cid]??[] as $lid=>$l)if(($l['group']??'')===$gid){$e=$d['companies'][master_id((string)$lid)]??[];$links[$lid]=[$l['confirmed']??0,$e['directory_state']??'',$e['sites']??[],$e['tutors']??[],$e['zone']??'',$e['address']??''];}
+ return hash('sha256',json_encode([$rows,$links],JSON_THROW_ON_ERROR));
 }
 function ga_assign_action(array &$d,string $cid):string{
- $gid=field('group');tutor_scope($d,$cid,$gid);editable($d,$cid);
+ $gid=field('group');ga_scope($d,$cid,$gid);editable($d,$cid);
  if($cid!==$d['settings']['active']||field('confirm')!=='yes')fail('Confirme los cambios en el curso vigente',403);
  if(!hash_equals(ga_assign_revision($d,$cid,$gid),field('revision')))fail('Las asignaciones han cambiado. Recargue el listado antes de continuar',409);
  $rows=$_POST['assign']??null;if(!is_array($rows)||count($rows)>1000)fail('Listado inválido');
@@ -1071,7 +1071,7 @@ function ga_assign_description(array $d,array $r):array{
  $lid=(string)($r['company']??'');$e=$d['companies'][master_id($lid)]??[];return [$lid!==''?($e['name']??'Empresa histórica · '.$lid):'Sin asignar',$e['sites'][$r['site']??'']['name']??($r['site']??''),$e['tutors'][$r['tutor']??'']['name']??($r['tutor']??'')];
 }
 function ga_assign_export(array $d,string $cid,string $gid):never{
- tutor_scope($d,$cid,$gid);$rows=[['Código','Alumno/a','Grupo','Empresa','Centro de trabajo','Tutor empresarial','Estado']];foreach($d['students'][$cid]??[] as $sid=>$s){if($s['group']!==$gid)continue;[$e,$site,$tutor]=ga_assign_description($d,$s);$rows[]=[$sid,$s['name'],$d['courses'][$cid]['groups'][$gid]['name'],$e,$site,$tutor,empty($s['company'])?'Pendiente':'Asignado'];}
+ ga_scope($d,$cid,$gid);$rows=[['Código','Alumno/a','Grupo','Empresa','Centro de trabajo','Tutor empresarial','Estado']];foreach($d['students'][$cid]??[] as $sid=>$s){if($s['group']!==$gid)continue;[$e,$site,$tutor]=ga_assign_description($d,$s);$rows[]=[$sid,$s['name'],$d['courses'][$cid]['groups'][$gid]['name'],$e,$site,$tutor,empty($s['company'])?'Pendiente':'Asignado'];}
  download('asignaciones-'.$cid.'-'.safe_name($gid).'.csv',csv($rows),'text/csv; charset=utf-8');
 }
 function ga_assign_history(array $d,string $cid,string $gid,array $students):void{
@@ -1101,7 +1101,7 @@ function ga_mobility_allowed(array $s,array $e,string $site):bool{
  return false;
 }
 function ga_mobility_action(array &$d,string $cid):string{
- $gid=field('group');tutor_scope($d,$cid,$gid);editable($d,$cid);if($cid!==$d['settings']['active']||field('confirm')!=='yes')fail('Confirme los cambios en el curso vigente',403);
+ $gid=field('group');ga_scope($d,$cid,$gid);editable($d,$cid);if($cid!==$d['settings']['active']||field('confirm')!=='yes')fail('Confirme los cambios en el curso vigente',403);
  if(!hash_equals(ga_assign_revision($d,$cid,$gid),field('revision')))fail('Datos modificados por otro docente; recargue el listado',409);
  $rows=$_POST['mobility']??null;if(!is_array($rows)||count($rows)>1000)fail('Listado inválido');$changes=[];
  foreach($rows as $sid=>$r){$s=$d['students'][$cid][$sid]??null;if(!$s||$s['group']!==$gid||!is_array($r))fail('Alumno no autorizado',403);
@@ -1194,4 +1194,17 @@ function di_ui(array $d,string $cid):void{
  require_admin();course($d,$cid);$rows=di_scan($d,$cid);$errors=count(array_filter($rows,fn($r)=>$r['level']==='Error'));echo '<div class="workspace"><h1>Diagnóstico de integridad</h1><p>Curso: '.h($d['courses'][$cid]['name']).'. Consulta de solo lectura. Las advertencias requieren revisión humana y no implican necesariamente un error.</p><div class="metrics">';panel_metric('Incidencias',count($rows));panel_metric('Errores',$errors);panel_metric('Revisiones',count($rows)-$errors);echo '</div><section class="card"><h2>Resultados del diagnóstico</h2><p>No se modifica ni elimina ningún registro. Los estados de convenios se evalúan a fecha actual en cursos abiertos.</p>';
  if(!$rows)echo '<p>No se han detectado incidencias en las comprobaciones realizadas.</p>';
  else{echo '<div class="scroll"><table><thead><tr><th>Nivel</th><th>Tipo</th><th>Registro</th><th>Detalle</th><th>Acción</th></tr></thead><tbody>';foreach($rows as $r){echo '<tr><td>'.h($r['level']).'</td><td>'.h($r['type']).'</td><td>'.h($r['record']).'</td><td>'.h($r['detail']).'</td><td>';if($r['route']!=='')echo '<a class="button secondary" href="'.h($r['route']).'">Revisar</a>';echo '</td></tr>';}echo '</tbody></table></div>';}echo '</section></div>';
+}
+
+
+function ga_student_revision(array $s):string{return hash('sha256',json_encode($s,JSON_THROW_ON_ERROR));}
+function ga_scope(array $d,string $cid,string $gid):void{
+ if(!in_array($_SESSION['role']??'',['admin','tutor'],true)||!isset($d['courses'][$cid]['groups'][$gid]))fail('Grupo no autorizado',403);
+ if(($_SESSION['role']??'')==='tutor')tutor_scope($d,$cid,$gid);
+}
+function di_service_ui(array $d,array $cfg):void{
+ require_admin();$w=$d['system_worker_health']??[];$last=(string)($w['completed']??'');$ts=$last!==''?strtotime($last):false;$age=$ts===false?null:max(0,time()-$ts);$status=$age===null?'Sin ejecución registrada':($age>900?'Sin confirmación reciente':'Ejecución reciente');
+ echo '<div class="workspace"><section class="card"><h2>Diagnóstico de correo y tareas programadas</h2><p>Indicadores de configuración y ejecución. No prueban la entrega de correo ni la activación del temporizador.</p><div class="metrics">';panel_metric('Correo configurado',mail_ready($cfg)?'Sí':'No');panel_metric('Modo de correo',($cfg['mail_mode']??'')==='test'?'Prueba':'Producción');panel_metric('Trabajador',$status);echo '</div><table><tbody>';
+ foreach(['Último inicio'=>$w['started']??'Sin registro','Última ejecución completada'=>$last?:'Sin registro','Última tarea completada'=>$w['task']??'Sin registro','Estado último intento'=>$w['state']??'Sin registro','Campañas automáticas'=>!empty($d['campaign_settings']['enabled'])?'Habilitadas':'Deshabilitadas','Avisos automáticos'=>!empty($d['notification_settings']['enabled'])?'Habilitados':'Deshabilitados'] as $label=>$value)echo '<tr><th>'.h($label).'</th><td>'.h($value).'</td></tr>';
+ echo '</tbody></table><p>La alerta de antigüedad se activa tras 15 minutos sin una ejecución completada. No se muestran claves API ni destinatarios.</p></section></div>';
 }
