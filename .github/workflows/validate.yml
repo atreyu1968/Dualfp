@@ -20,3 +20,16 @@ jobs:
           sudo apt-get install -y php-cli php-curl php-common
       - name: Validate source and regression suites
         run: bash tests/validate.sh
+  http-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PHP and isolated HTTP test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-curl php-common python3-requests python3-bs4
+      - name: Run HTTP regression suites
+        run: bash tests/validate_http.sh

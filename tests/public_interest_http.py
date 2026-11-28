@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as td:
    post(a,'pc_manual_review',id=rid,confirmed='yes',review_note='Contacto telefónico ficticio para prueba')
    check(db()['interest_requests'][rid]['reviewed_at'] and not db()['interest_requests'][rid]['verified_at'],'revisión manual separada de verificación')
    post(a,'pc_approve',id=rid,existing='',kind='Empresa');d=db();eid=next(iter(d['companies']))
-   check(d['links'][c][eid]['confirmed']==0 and not d['accounts'] and not d['campaign_permissions'],'aprobación sin cuentas plazas ni permisos')
+   check(not any(k.split('~')[0]==eid for k in d['links'][c]) and not d['accounts'] and not d['campaign_permissions'],'aprobación sin cuentas vinculaciones ni permisos');check(any(r['group_interest']==g and r['requested']==2 for r in d['directory_offers'][c][eid].values()),'oferta manual independiente')
    check(d['interest_evidence'][rid]['reviewed_at'] and not d['interest_evidence'][rid]['optin'],'evidencia manual sin consentimiento de campañas')
    config('test');settings('Aviso ficticio','manual',reg='no');submit('manual2@example.org','Manual segundo');check(not (data/'mail-test.jsonl').exists(),'manual explícito no envía aunque correo disponible')
    settings('Aviso ficticio','auto',reg='no');check('name="campaign_optin"' in get(p,'landing').text,'automático mantiene opción voluntaria')
