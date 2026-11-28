@@ -1683,12 +1683,27 @@ function tech_status(array $cfg):array{
  $extensions=[];foreach(['json','mbstring','openssl','curl','fileinfo','zip'] as $x)$extensions[$x]=extension_loaded($x);
  return ['revision'=>$rev,'php'=>PHP_VERSION,'os'=>PHP_OS_FAMILY,'sapi'=>PHP_SAPI,'extensions'=>$extensions,'storage_writable'=>$dir!==''&&is_dir($dir)&&is_writable($dir),'free'=>$free===false?null:(int)$free,'total'=>$total===false?null:(int)$total];
 }
+/* A root-published receipt, not access to the private backup archive. */
+function tech_backup_parse(string $raw,int $now):array{
+ $r=json_decode($raw,true);
+ if(!is_array($r)||($r['schema']??null)!==1||!is_int($r['verified_at']??null)||$r['verified_at']<=0||$r['verified_at']>$now+60||!is_int($r['bytes']??null)||$r['bytes']<=0)return [];
+ return ['verified_at'=>$r['verified_at'],'bytes'=>$r['bytes'],'age'=>max(0,$now-$r['verified_at'])];
+}
+function tech_backup_ui():void{
+ require_admin();$path='/usr/local/lib/fpdual/backup-status.json';$raw=is_file($path)&&!is_link($path)&&is_readable($path)?@file_get_contents($path,false,null,0,4097):false;
+ $r=is_string($raw)&&strlen($raw)<=4096?tech_backup_parse($raw,time()):[];
+ echo '<section class="card"><h2>Supervisión de copias de seguridad</h2><p>Recibo técnico de la última copia de actualización registrada. No permite acceder al archivo privado.</p><div class="metrics">';
+ panel_metric('Estado',$r?($r['age']>7*86400?'Revisar antigüedad':'Copia registrada'):'Sin evidencia disponible');
+ panel_metric('Última comprobación',$r?date('d/m/Y H:i',$r['verified_at']):'No disponible');
+ panel_metric('Tamaño registrado',$r?number_format($r['bytes']/1048576,2,',','.').' MiB':'No disponible');
+ echo '</div><p>'.h($r?'Antigüedad: '.floor($r['age']/86400).' días completos.':'La ausencia de un recibo no significa que no existan copias privadas.').'</p><p>Se avisa cuando el recibo supera siete días. La comprobación del listado TAR se realizó al crear la copia; el recibo no demuestra que siga existiendo, que sea restaurable, ni que haya copias externas o periódicas. No se puede descargar ni restaurar desde esta interfaz.</p></section>';
+}
 function tech_ui(array $d,array $cfg):void{
  require_admin();$s=tech_status($cfg);
  echo '<section class="card"><h2>Centro de administración técnica · 4.0 RC3</h2><p>Diagnóstico local de solo lectura. No ejecuta comandos ni muestra secretos.</p><div class="metrics">';
  panel_metric('Revisión instalada',$s['revision']?substr($s['revision'],0,12):'No identificada');panel_metric('PHP',$s['php']);panel_metric('Almacenamiento privado',$s['storage_writable']?'Escribible':'Revisar permisos');panel_metric('Espacio libre',$s['free']===null?'No disponible':number_format($s['free']/1073741824,2,',','.').' GiB');echo '</div><table><tbody>';
  foreach(['Sistema operativo'=>$s['os'],'Interfaz PHP'=>$s['sapi'],'Revisión completa'=>$s['revision']?:'No disponible (instalación sin marcador legible)','Espacio total'=>$s['total']===null?'No disponible':number_format($s['total']/1073741824,2,',','.').' GiB'] as $k=>$v)echo '<tr><th>'.h($k).'</th><td>'.h($v).'</td></tr>';
- foreach($s['extensions'] as $x=>$ok)echo '<tr><th>'.h('Extensión '.$x).'</th><td>'.h($ok?'Disponible':'No disponible').'</td></tr>';echo '</tbody></table><p><a href="https://github.com/atreyu1968/Dualfp/commits/main" target="_blank" rel="noopener noreferrer">Consultar revisiones publicadas en GitHub</a></p><p>El espacio libre se refiere al volumen de datos. No acredita la integridad de copias ni el estado de systemd. La actualización y restauración requieren herramientas de mantenimiento autorizadas.</p></section>';
+ foreach($s['extensions'] as $x=>$ok)echo '<tr><th>'.h('Extensión '.$x).'</th><td>'.h($ok?'Disponible':'No disponible').'</td></tr>';echo '</tbody></table><p><a href="https://github.com/atreyu1968/Dualfp/commits/main" target="_blank" rel="noopener noreferrer">Consultar revisiones publicadas en GitHub</a></p><p>El espacio libre se refiere al volumen de datos. No acredita la integridad de copias ni el estado de systemd. La actualización y restauración requieren herramientas de mantenimiento autorizadas.</p></section>';tech_backup_ui();
 }
 
 /* Manual, rate-limited public GitHub query. No local configuration is transmitted. */

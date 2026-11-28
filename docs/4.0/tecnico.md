@@ -36,3 +36,6 @@ No se proporciona un comando destructivo de restauración automática: la selecc
 
 ## Seguridad operativa
 No exponga /etc/fpdual ni /var/lib/fpdual al servidor web. No publique backups, archivos de alumnos, API keys ni logs privados. Revise usuarios, permisos y certificados. No habilite automatismos hasta completar las pruebas de aceptación. Mantenga el sistema actualizado y registre cambios de revisión.
+
+### Recibo de copia en el centro de administración técnica
+El actualizador publica, tras la comprobación del listado TAR y una actualización completada, un recibo sin rutas ni credenciales en /usr/local/lib/fpdual/backup-status.json. Contiene fecha y tamaño registrados; el archivo real permanece bajo /var/backups/fpdual, protegido con permisos 0700/0600. Se advierte si han transcurrido más de siete días (umbral informativo, no política de retención). Si no hay recibo, compruebe las copias por consola. No se acredita existencia actual, restaurabilidad ni una copia externa. El actualizador no programa copias periódicas. Mantenga la política de copias del centro y realice pruebas de recuperación aisladas.

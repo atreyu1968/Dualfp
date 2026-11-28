@@ -95,6 +95,8 @@ BACKUP=$(mktemp /var/backups/fpdual/update-XXXXXXXX.tar.gz)
 chmod 0600 "$BACKUP"
 tar -czf "$BACKUP" -C / etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer
 tar -tzf "$BACKUP" >/dev/null
+BACKUP_VERIFIED_AT=$(date +%s)
+BACKUP_BYTES=$(stat -c %s -- "$BACKUP")
 echo "Copia privada: $BACKUP"
 MUTATING=1
 for f in "${FILES[@]}"; do install -o root -g root -m 0644 "$f" /var/www/fpdual/; done
@@ -112,7 +114,13 @@ systemctl daemon-reload
 # No se modifican datos ni configuracion privada. Se restaura el estado anterior de servicios.
 if (( APACHE )); then systemctl start apache2; fi
 if (( TIMER )); then systemctl start fpdual-worker.timer; fi
-printf '%s\n' "$REV" >/usr/local/lib/fpdual/revision
+# Public metadata only; never grant Apache access to the archives.
+printf '%s\n' "$REV" > "$WORK/revision"
+install -o root -g root -m 0644 "$WORK/revision" /usr/local/lib/fpdual/revision
+printf '{"schema":1,"verified_at":%s,"bytes":%s}\n' "$BACKUP_VERIFIED_AT" "$BACKUP_BYTES" > "$WORK/backup-status.json"
+STATUS_TMP=$(mktemp /usr/local/lib/fpdual/.backup-status.XXXXXX)
+install -o root -g root -m 0644 "$WORK/backup-status.json" "$STATUS_TMP"
+mv -fT -- "$STATUS_TMP" /usr/local/lib/fpdual/backup-status.json
 MUTATING=0
 MAINT=0
 echo "Actualizacion completada: $REV"

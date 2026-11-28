@@ -182,3 +182,9 @@ rc_check($parsed['sha']===$remote&&$parsed['message']==='Test','Consulta GitHub 
 rc_check(tech_update_parse('{"sha":"invalid"}')===[]&&tech_update_parse('not json')===[],'Consulta GitHub rechaza respuestas invalidas');
 rc_check(tech_update_state($remote,$remote)==='Coincide con main','Revision instalada coincide');
 rc_check(tech_update_state(str_repeat('a',40),$remote)==='Revisión diferente de main; revisar antes de actualizar','Revision distinta no implica version posterior');
+
+$now=1800000000;
+$receipt=tech_backup_parse(json_encode(['schema'=>1,'verified_at'=>$now-86400,'bytes'=>1048576]),$now);
+rc_check($receipt['age']===86400&&$receipt['bytes']===1048576,'Recibo de copia calcula antiguedad y tamano');
+rc_check(tech_backup_parse('not json',$now)===[]&&tech_backup_parse('{"schema":1,"verified_at":1,"bytes":0}',$now)===[],'Recibo rechaza datos corruptos');
+rc_check(tech_backup_parse(json_encode(['schema'=>1,'verified_at'=>$now+3600,'bytes'=>10]),$now)===[],'Recibo rechaza fecha futura');
