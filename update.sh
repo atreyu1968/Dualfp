@@ -3,7 +3,11 @@
 set -Eeuo pipefail
 umask 077
 [[ $EUID -eq 0 ]] || { echo 'Ejecute con sudo.' >&2; exit 1; }
-[[ $# -eq 0 ]] || { echo 'Uso: sudo bash update.sh' >&2; exit 1; }
+EXPECTED_REV=''
+if (( $# )); then
+  [[ $# -eq 2 && "$1" == --revision && "$2" =~ ^[0-9a-f]{40}$ ]] || { echo 'Uso: sudo bash update.sh [--revision SHA_COMPLETO]' >&2; exit 1; }
+  EXPECTED_REV=$2
+fi
 [[ -f /etc/fpdual/config.php && -f /var/www/fpdual/index.php && -d /var/lib/fpdual ]] || { echo 'No hay una instalacion existente. Use install.sh.' >&2; exit 1; }
 exec 8>/run/lock/fpdual-update.lock
 flock -n 8 || { echo 'Ya hay una actualizacion en curso.' >&2; exit 1; }
@@ -63,8 +67,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 git clone --depth 1 --branch main https://github.com/atreyu1968/Dualfp.git "$WORK/source"
 cd "$WORK/source"
-source ubuntu/backup-lib.sh
 REV=$(git rev-parse HEAD)
+# A pinned revision must match the current main checkout; never silently deploy a different commit.
+if [[ -n "$EXPECTED_REV" && "$REV" != "$EXPECTED_REV" ]]; then
+  echo "Revision descargada $REV distinta de la autorizada $EXPECTED_REV. No se modificara la aplicacion." >&2
+  exit 1
+fi
+source ubuntu/backup-lib.sh
 FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
 for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer; do
   [[ -s "$f" && ! -L "$f" ]] || { echo "Archivo ausente o no valido: $f" >&2; exit 1; }

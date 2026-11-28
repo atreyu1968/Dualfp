@@ -34,5 +34,10 @@ Estado inicial: pendiente de ejecutar en entorno de ensayo/servidor. No certific
 | A28 | Sesión de cuenta reasignada o revocada | Acceso invalidado |
 | A29 | Documento común sustituido | Empresa no accede; centro conserva historial |
 | A30 | Actualización y arranque de servicios en entorno aislado | Conservación de datos, permisos y revisión; verificar correo simulado |
+| A31 | CI de la revisión exacta | Tres trabajos aprobados: local, HTTP y navegador |
+| A32 | Actualizador con revisión esperada distinta | Cancela antes de mantenimiento y sustitución de código |
+| A33 | Acceso móvil y teclado | Menú cerrado no enfocable; Escape restaura foco |
+| A34 | Copia alterada o rollback | Detectar corrupción, restaurar código y conservar datos posteriores |
+| A35 | Envío real autorizado y evento del proveedor | Diferenciar aceptación de entrega; no usar destinatarios del alumnado |
 
 Para cada prueba registre fecha, revisión Git, entorno, perfil, resultado (aprobada/fallida/no ejecutada) y evidencia anonimizada. Las comprobaciones de correo real y restauración en producción requieren autorización separada. No se presupone que los tests publicados hayan sido ejecutados.

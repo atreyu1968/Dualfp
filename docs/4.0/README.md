@@ -9,5 +9,6 @@ Revisión de documentación: 28 de noviembre de 2026. Estado: candidata a versi�
 - [Instalación, actualización y recuperación](tecnico.md)
 - [Protocolo de aceptación](aceptacion.md)
 - [Validación automatizada y evidencias](validacion.md)
+- [Dossier de publicación y despliegue controlado](publicacion.md)
 
 Ámbito: Familia Profesional de Administración y Gestión; Formación en Empresa u Organismo Equiparado (FEOE). DualFP Conecta gestiona la colaboración y su documentación, no sustituye la plataforma oficial ni realiza la evaluación académica. Las ayudas económicas dependen de la convocatoria y de sus requisitos.

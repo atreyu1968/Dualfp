@@ -40,13 +40,13 @@ const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
    check(await p.locator('.side-nav-group[open]').count()===1,who+' una sección abierta');
    if(await groups.count()>1){const next=p.locator('.side-nav-group:not([open])').first();await next.locator('summary').click();check(await p.locator('.side-nav-group[open]').count()===1,who+' acordeón exclusivo');}
    await p.setViewportSize({width:390,height:844});const menu=p.locator('#menu-toggle');
-   await p.waitForFunction(()=>document.querySelector('#main-sidebar').inert);
+   await p.locator('#main-sidebar[inert]').waitFor({state:'attached'});
    check(await menu.getAttribute('aria-expanded')==='false',who+' menú móvil cerrado y no enfocable');
-   await menu.click();await p.waitForFunction(()=>!document.querySelector('#main-sidebar').inert);
+   await menu.click();await p.locator('#main-sidebar:not([inert])').waitFor({state:'attached'});
    check(await menu.getAttribute('aria-expanded')==='true',who+' menú móvil abierto');
    await p.keyboard.press('Escape');
    check(await menu.getAttribute('aria-expanded')==='false'&&await menu.evaluate(e=>document.activeElement===e),who+' Escape cierra y recupera foco');
-   await p.setViewportSize({width:1440,height:900});await p.waitForFunction(()=>!document.querySelector('#main-sidebar').inert);
+   await p.setViewportSize({width:1440,height:900});await p.locator('#main-sidebar:not([inert])').waitFor({state:'attached'});
    await ctx.close();
   }
   check(errors.length===0,'Sin excepciones JavaScript: '+errors.join('; '));
