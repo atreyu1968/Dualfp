@@ -134,3 +134,8 @@ $offer=['requested'=>6,'confirmed'=>2,'assigned'=>1,'at'=>'test-revision'];
 $d['placement_alternatives'][$c][$e]['partial-test']=['from'=>'g1','to'=>'g2','places'=>2,'state'=>'Confirmada','source_offer_at'=>'test-revision'];
 rc_check(ba_remaining($d,$c,$e,'g1',$offer)===2,'Reorientacion parcial conserva plazas comprometidas y descuenta traslados');
 $offer['at']='new-revision';rc_check(ba_remaining($d,$c,$e,'g1',$offer)===4,'Nueva oferta no hereda consumo de revision anterior');
+
+$_SESSION=['role'=>'admin'];$d['links'][$c][$e]['confirmed']=0;
+rc_check(!isset(group_confirmed_links($d,$c)[$e])&&isset($d['links'][$c][$e]),'Sin plazas no hay colaboracion operativa; conserva registro');
+$d['links'][$c][$e]['confirmed']=2;
+rc_check(isset(group_confirmed_links($d,$c)[$e]),'Con plazas confirmadas aparece en grupo');

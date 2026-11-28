@@ -413,7 +413,7 @@ function sd_action(string $action,array &$d):string{
   $n=integer('confirmed',1000);$note=field('note',2000);if(!$n||!$note||field('confirm')!=='yes')fail('Confirme las plazas pactadas y documente el acuerdo');
   $lid=group_link($d['links'][$cid]??[],$mid,$gid);if($lid===null)$lid=new_link_key($d['links'][$cid]??[],$mid,$gid);
   $l=$d['links'][$cid][$lid]??imp_link($gid);bp_guard($d,$cid,$mid,$n,$lid);if($n<count_assigned($d,$cid,$lid))fail('Hay más alumnos que plazas');
-  $l['confirmed']=$n;$l['requested']=max($n,(int)$l['requested']);if(($l['status']??'')!=='Convenio formalizado')$l['status']='Confirmada';$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Acuerdo de plazas','note'=>$note,'actor'=>$actor];$d['links'][$cid][$lid]=$l;audit($d,'Plazas pactadas · '.$actor.' · '.$gid,$cid,$lid);flash('Plazas asignadas al grupo.');return field('return_teacher')==='yes'?panel_url('teacher',$cid,'companies',$gid):$url.'&e='.rawurlencode($mid);
+  unset($l['group_inactive_at']);$l['confirmed']=$n;$l['requested']=max($n,(int)$l['requested']);if(($l['status']??'')!=='Convenio formalizado')$l['status']='Confirmada';$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Acuerdo de plazas','note'=>$note,'actor'=>$actor];$d['links'][$cid][$lid]=$l;audit($d,'Plazas pactadas · '.$actor.' · '.$gid,$cid,$lid);flash('Plazas asignadas al grupo.');return field('return_teacher')==='yes'?panel_url('teacher',$cid,'companies',$gid):$url.'&e='.rawurlencode($mid);
  }
  if($action==='sd_contact'){
   $note=field('note',2000);$type=field('type');if(!$note||!in_array($type,['Llamada','Visita','Correo directo','Reunión','Otro'],true))fail('Contacto inválido');
@@ -844,7 +844,7 @@ function ba_action(string $action,array &$d):string{
    $rows=company_offer_rows($d,$cid,$mid);$from=$rows[$r['from']]??null;if(!$from||$r['places']>ba_remaining($d,$cid,$mid,$r['from'],$from)||(isset($r['source_offer_at'])&&$r['source_offer_at']!==$from['at']))fail('La oferta original cambió o no dispone de suficientes plazas libres',409);
    $lid=group_link($d['links'][$cid]??[],$mid,$r['to']);if($lid===null)$lid=new_link_key($d['links'][$cid]??[],$mid,$r['to']);
    $l=$d['links'][$cid][$lid]??imp_link($r['to']);$n=(int)$l['confirmed']+$r['places'];bp_guard($d,$cid,$mid,$n,$lid);
-   $l['confirmed']=$n;$l['requested']=max($n,(int)$l['requested']);$l['status']='Confirmada';$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Alternativa aceptada','note'=>$r['note'],'actor'=>ct_owner()];$d['links'][$cid][$lid]=$l;
+   unset($l['group_inactive_at']);$l['confirmed']=$n;$l['requested']=max($n,(int)$l['requested']);$l['status']='Confirmada';$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Alternativa aceptada','note'=>$r['note'],'actor'=>ct_owner()];$d['links'][$cid][$lid]=$l;
    $old=$d['placement_decisions'][$cid][$mid][$r['from']]??null;if($old)$d['placement_decision_history'][$cid][$mid][$r['from']][]=$old;
    $d['placement_decisions'][$cid][$mid][$r['from']]=['state'=>$r['places']===ba_remaining($d,$cid,$mid,$r['from'],$from)?'Reorientada':'Reorientación parcial','offer_at'=>$from['at'],'note'=>'Alternativa confirmada: '.$id,'at'=>date(DATE_ATOM),'actor'=>ct_owner()];$r['state']='Confirmada';$r['link']=$lid;
   }
@@ -1479,4 +1479,15 @@ function ba_consumed(array $d,string $cid,string $mid,string $gid,string $at):in
 }
 function ba_remaining(array $d,string $cid,string $mid,string $gid,array $r):int{
  return max(0,(int)$r['requested']-max((int)$r['confirmed'],(int)$r['assigned'])-ba_consumed($d,$cid,$mid,$gid,(string)$r['at']));
+}
+
+function group_confirmed_links(array $d,string $cid):array{
+ return array_filter(active_company_links($d,$cid),fn($l)=>(int)($l['confirmed']??0)>0);
+}
+function group_link_withdraw(array &$d,string $cid,string $lid,array $l):void{
+ $mid=master_id($lid);$gid=$l['group'];$n=max(0,(int)($l['requested']??0));$l['confirmed']=0;
+ $l['group_inactive_at']=date(DATE_ATOM);$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Retirada de plazas','note'=>'Vinculación operativa desactivada; registro histórico conservado','actor'=>ct_owner()];
+ $d['links'][$cid][$lid]=$l;
+ if($n>0)sd_offer($d,$cid,$mid,['group_interest'=>$gid,'requested'=>$n,'source'=>'Retirada de plazas confirmadas','note'=>$l['notes']??'']);
+ audit($d,'Retirada de colaboración operativa sin eliminar histórico',$cid,$lid);
 }
