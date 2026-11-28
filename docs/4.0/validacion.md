@@ -17,3 +17,6 @@ La revisión de cierre RC3 56439ce7460a07973c79c2545888b6c2c01cdf65 superó [amb
 
 ## Estabilización E2: captación y renovación anual
 E1 superó [ambos trabajos CI](https://github.com/atreyu1968/Dualfp/actions/runs/46197793357) en 4f5404889b0756025d34faa1d2860222680bcbb7. La suite prospecting_http se amplía con filtros de empresas históricas, nuevas y asignadas, autorización de cola, duplicidad de destinatario, formulario anual mediante token ficticio, detención de recordatorios y revisión administrativa sin alterar asignaciones ni plazas confirmadas. La entrega real y el procesamiento del trabajador no forman parte de esta ampliación.
+
+## Estabilización E3: plazas y asignación del alumnado
+E2 superó [ambos trabajos CI](https://github.com/atreyu1968/Dualfp/actions/runs/46198081248) en 785d5f48365922acaf25bc5c0371302e96a16839. Se amplía profiles_http con revisiones obtenidas del formulario real, guardado colectivo atómico, límites de ocupación, permisos de grupo, centro inexistente, restricciones territoriales, edición concurrente de cotutores y alternativas entre grupos con capacidad global pactada. Los escenarios usan exclusivamente datos ficticios. El resultado depende de la ejecución CI de esta revisión.

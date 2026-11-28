@@ -92,6 +92,58 @@ with tempfile.TemporaryDirectory() as td:
    post(sessions['teacher'],'fc_closed',expect=403,c=c,day=day,reason='No autorizado')
    post(sessions['teacher'],'fc_student',expect=403,c=c,student='A02',day=day,minutes=0,reason='No autorizado')
    post(bt,'fc_student',expect=403,c=c,student='A01',day=day,minutes=0,reason='No autorizado')
+   # Collective allocation: use the revision actually rendered by the server.
+   teacher=sessions['teacher'];cotutor=sessions['cotutor'];company_session=sessions['company']
+   def revision(session):
+    page=get(session,'teacher',c=c,g=g,p='assignments')
+    form=BeautifulSoup(page.text,'html.parser').select_one('form:has(input[name=action][value=group_assign])')
+    assert page.status_code==200 and form is not None,'assignment form available'
+    return form.select_one('input[name=revision]')['value']
+   def assignment(session,rev,rows,expect=200):
+    fields={'c':c,'group':g,'revision':rev,'confirm':'yes'}
+    for sid,company,site,tutor in rows:
+     for key,val in [('company',company),('site',site),('tutor',tutor)]:fields[f'assign[{sid}][{key}]']=val
+    return post(session,'group_assign',expect=expect,**fields)
+   rev=revision(teacher)
+   previous=db()['students'][c]
+   assignment(teacher,rev,[('A03',e1,'','t1'),('A04',e1,'','t1')],409)
+   check(db()['students'][c]==previous,'sobrecupo colectivo no guarda ninguna fila')
+   assignment(teacher,rev,[('A03',e1,'inexistente','t1')],400)
+   check(db()['students'][c]==previous,'centro inexistente no modifica alumnado')
+   assignment(teacher,rev,[('A03',e2,'','')],409)
+   assignment(teacher,rev,[('A02',e1,'','t1')],403)
+   check(db()['students'][c]==previous,'grupo incompatible o ajeno no modifica alumnado')
+   assignment(teacher,rev,[('A03',e1,'','t1')])
+   check(db()['students'][c]['A03']['company']==e1,'asignación autorizada ocupa última plaza')
+   assignment(cotutor,rev,[('A04',e1,'','t1')],409)
+   check(not db()['students'][c]['A04']['company'],'revisión obsoleta de cotutor no modifica alumnado')
+   assignment(cotutor,revision(cotutor),[('A03','','',''),('A04',e1,'','t1')])
+   check(not db()['students'][c]['A03']['company'] and db()['students'][c]['A04']['company']==e1,'liberación y reasignación conjunta respeta capacidad final')
+   # Restriction and capacity changes are isolated fixture setup, not production edits.
+   d=db();d['students'][c]['A03']['feoe_mobility']={'transport':'public','preferred':'Arona','restriction':'municipality'}
+   d['companies'][e1]['sites']={'s1':{'name':'Sede ficticia','detail':'Alcalá','municipality':'Guía de Isora'}}
+   d['links'][c][e1]['confirmed']=3
+   (data/'data.json').write_text(json.dumps(d))
+   assignment(teacher,revision(teacher),[('A03',e1,'s1','t1')],409)
+   check(not db()['students'][c]['A03']['company'],'restricción territorial exclusiva impide asignación')
+   # Alternative group: acceptance is not confirmation; global capacity applies to both groups.
+   d=db();d['links'][c][e1]['requested']=5
+   (data/'data.json').write_text(json.dumps(d))
+   post(a,'bp_capacity',c=c,e=e1,total='3',note='Pacto ficticio')
+   post(a,'ba_propose',c=c,e=e1,**{'from':g,'to':'g2','places':'1','note':'Alternativa formativa ficticia','confirm':'yes'})
+   d=db();aid=next(iter(d['placement_alternatives'][c][e1]))
+   check(d['placement_alternatives'][c][e1][aid]['state']=='Propuesta','alternativa registrada sin confirmar')
+   post(company_session,'ba_answer',c=c,e=e1,id=aid,answer='Aceptada')
+   d=db();check(d['placement_alternatives'][c][e1][aid]['state']=='Aceptada' and not any(k.split('~')[0]==e1 and v['group']=='g2' for k,v in d['links'][c].items()),'aceptación empresarial no crea colaboración operativa')
+   post(a,'ba_confirm',expect=409,c=c,e=e1,id=aid,confirm='yes')
+   check(db()['placement_alternatives'][c][e1][aid]['state']=='Aceptada','capacidad pactada impide confirmar alternativa')
+   post(a,'bp_capacity',c=c,e=e1,total='4',note='Ampliación ficticia pactada')
+   post(a,'ba_confirm',c=c,e=e1,id=aid,confirm='yes')
+   d=db();alt=d['placement_alternatives'][c][e1][aid]
+   check(alt['state']=='Confirmada' and d['links'][c][alt['link']]['confirmed']==1 and d['links'][c][alt['link']]['group']=='g2','alternativa confirmada en grupo de destino')
+   check(d['links'][c][e1]['confirmed']==3 and d['students'][c]['A01']['company']==e1 and d['students'][c]['A04']['company']==e1,'alternativa conserva plazas y alumnos de origen')
+   post(a,'ba_confirm',expect=400,c=c,e=e1,id=aid,confirm='yes')
+   check(db()['links'][c][alt['link']]['confirmed']==1,'confirmación repetida no duplica plazas')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))
