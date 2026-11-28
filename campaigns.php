@@ -48,3 +48,33 @@ function camp_season_until(array $d,string $eid,string $mail=''):int{return max(
 function camp_season_blocked(array $d,string $eid,string $mail=''):bool{return camp_season_until($d,$eid,$mail)>time();}
 function camp_season_token(array &$d,string $eid,string $mail,int $until):string{camp_opt_token($d,$mail);return hash_hmac('sha256','season|'.$eid.'|'.$mail.'|'.$until,$d['campaign_secret']);}
 function camp_season_valid(array $d,string $eid,string $mail,int $until,string $token):bool{return !empty($d['campaign_secret'])&&$eid!==''&&filter_var($mail,FILTER_VALIDATE_EMAIL)&&$until===camp_school_end()&&hash_equals(hash_hmac('sha256','season|'.$eid.'|'.$mail.'|'.$until,$d['campaign_secret']),$token);}
+
+/* Operational reminders, independent of recruitment permissions and campaigns. */
+function nt_items(array $d,string $aid,string $role):array{
+ $cid=$d['settings']['active'];$today=date('Y-m-d');$out=[];$acc=$d['accounts'][$aid]??[];$mid=$acc['company']??'';
+ $grants=$aid==='admin'?($d['admin_tutor_grants'][$cid]??[]):($acc['grants'][$cid]??[]);
+ $add=function(string $key,string $label,string $due,string $view)use(&$out){$out[$key]=['label'=>$label,'due'=>$due,'view'=>$view];};
+ if(in_array($role,['admin','company'],true))foreach($d['agreements']??[] as $m=>$rs){if(!company_active($d,(string)$m)||($role==='company'&&$m!==$mid))continue;foreach($rs as $id=>$r){if(empty($r['verified'])||!empty($r['superseded'])||($role==='company'&&empty($r['shared']))||empty($r['end']))continue;$end=$r['end'];if($end>date('Y-m-d',strtotime('+90 days')))continue;$covered=false;foreach($rs as $other)if(!empty($other['verified'])&&empty($other['superseded'])&&($role!=='company'||!empty($other['shared']))&&$other['end']>$end&&$other['start']<=date('Y-m-d',strtotime($end.' +1 day'))&&$other['end']>=$today)$covered=true;if($covered)continue;$add('cv:'.$id.':'.$end,'Convenio próximo a vencer o vencido · '.($d['companies'][$m]['name']??'Empresa'),$end,$role==='admin'?'agreements':'portal');}}
+ if(empty($d['courses'][$cid]['closed'])){
+ if(in_array($role,['admin','tutor'],true))foreach($d['contact_agenda'][$cid]??[] as $id=>$r){if($role==='tutor'&&!in_array($r['group'],$grants,true))continue;$due=in_array($r['state'],['Planificado','Confirmado','Aplazado'],true)?$r['day']:($r['next']??'');if($due&&$due<=date('Y-m-d',strtotime('+3 days'))&&$r['state']!=='Cancelado')$add('agenda:'.$id.':'.$due,'Contacto previsto o pendiente · '.($r['channel']??''),$due,'teacher&p=agenda');}
+ foreach($d['signature_requests']??[] as $id=>$r){if($r['course']!==$cid||$r['state']!=='Pendiente')continue;foreach($r['signers'] as $sg){if(!in_array($sg['state'],['Pendiente','Aportado'],true))continue;if($sg['account']===$aid&&$sg['state']==='Pendiente')$add('pf:'.$id.':'.$aid,'Solicitud de firma pendiente',$r['deadline']??'','signatures');break;}}
+ if($role==='admin')foreach($d['annual_responses'][$cid]??[] as $m=>$r)if($r['state']==='Pendiente')$add('ar:'.$m.':'.$r['at'],'Disponibilidad anual pendiente de revisión',substr($r['at'],0,10),'annual_responses');
+ foreach($d['placement_alternatives'][$cid]??[] as $m=>$rs)foreach($rs as $id=>$r){if($role==='company'&&$m===$mid&&$r['state']==='Propuesta')$add('ba:'.$id.':proposal','Propuesta alternativa pendiente de respuesta',substr($r['at'],0,10),'portal&p=offers');if(($role==='admin'||($role==='tutor'&&in_array($r['to'],$grants,true)))&&$r['state']==='Aceptada')$add('ba:'.$id.':accepted','Alternativa aceptada pendiente de confirmación',substr($r['at'],0,10),'placement_pool');}
+ if(in_array($role,['admin','tutor'],true))foreach($d['docs']??[] as $id=>$doc){if($doc['course']!==$cid||!empty($doc['replaced_by'])||($doc['review_state']??'')!=='Aportado')continue;$gid=$d['links'][$cid][$doc['company']??'']['group']??'';if($role==='tutor'&&!in_array($gid,$grants,true))continue;$add('doc:'.$id,'Documento pendiente de revisión',substr($doc['at']??'',0,10),$role==='admin'?'documents':'teacher&p=docs');}
+ }
+ return $out;
+}
+function nt_tick(array &$d,array $cfg,string $dir):bool{
+ $s=$d['notification_settings']??[];if(empty($s['enabled'])||!mail_ready($cfg)||(int)date('G')<(int)($s['hour']??8))return false;
+ $today=date('Y-m-d');if(($d['notification_worker']['day']??'')!==$today)$d['notification_worker']=['day'=>$today,'count'=>0];
+ if($d['notification_worker']['count']>=max(1,min(100,(int)($s['limit']??30))))return false;
+ $accounts=['admin'=>['role'=>'admin','email'=>$cfg['admin_email']]]+$d['accounts'];
+ foreach($accounts as $aid=>$a){if(($d['notification_sent'][$aid]['day']??'')===$today||empty($d['notification_preferences'][$aid])||!filter_var($a['email']??'',FILTER_VALIDATE_EMAIL))continue;$role=$a['role']??'company';
+ if(in_array($role,['company','business_tutor'],true)&&(!company_active($d,$a['company']??'')||isset($d['campaign_optouts'][strtolower($a['email'])])||camp_season_blocked($d,$a['company']??'',strtolower($a['email']))))continue;
+ $items=nt_items($d,(string)$aid,$role);$new=[];foreach($items as $key=>$r){$last=$d['notification_seen'][$aid][$key]??0;$interval=str_starts_with($key,'cv:')?7*86400:86400;if(time()-$last>=$interval)$new[$key]=$r;}
+ if(!$new)continue;
+ $d['notification_sent'][$aid]=['day'=>$today,'result'=>'Intento registrado'];$d['notification_worker']['count']++;foreach($new as $key=>$r)$d['notification_seen'][$aid][$key]=time();save_db($dir,$d);
+ $ok=resend_mail($cfg,$dir,$a['email'],'DualFP Conecta · Avisos pendientes', "Tiene actuaciones pendientes en su área privada de DualFP Conecta. Acceda para consultar los detalles.\n".rtrim($cfg['public_url'],'/').'/index.php?v=notifications','notify-'.hash('sha256',$aid.$today));
+ $d['notification_sent'][$aid]['result']=$ok?'Aceptado por Resend':'Resultado incierto';save_db($dir,$d);return true;
+ }return false;
+}
