@@ -87,3 +87,5 @@ document.querySelectorAll('.location-cascade').forEach(box=>{const cat=JSON.pars
 (function(){const q=document.getElementById('company-student-search');if(q)q.addEventListener('input',()=>document.querySelectorAll('#company-student-table tbody tr').forEach(r=>r.hidden=!r.textContent.toLocaleLowerCase('es').includes(q.value.toLocaleLowerCase('es'))));})();
 
 (function(){const q=document.getElementById('message-search');if(q)q.addEventListener('input',()=>document.querySelectorAll('.message-thread').forEach(t=>t.hidden=!t.textContent.toLocaleLowerCase('es').includes(q.value.toLocaleLowerCase('es'))));})();
+
+(function(){const e=document.getElementById('top-group-select');if(e)e.addEventListener('change',()=>e.form.requestSubmit());})();
