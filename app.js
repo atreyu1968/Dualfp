@@ -161,7 +161,11 @@ for(const form of document.querySelectorAll('form')){
   const timer=setInterval(()=>{elapsed.textContent=Math.floor((performance.now()-start)/1000)+' s';},1000);
   let navigating=false;
   try{
-   const response=await fetch(form.action||location.href,{method:'POST',body:data,credentials:'same-origin',redirect:'follow',cache:'no-store'});
+   // The hidden input named "action" shadows HTMLFormElement.action.
+   // Resolve the attribute itself, not the named property, against the current document.
+   const endpoint=new URL(form.getAttribute('action')||location.href,location.href);
+   if(endpoint.origin!==location.origin)throw new Error('Invalid local form endpoint');
+   const response=await fetch(endpoint.href,{method:'POST',body:data,credentials:'same-origin',redirect:'follow',cache:'no-store'});
    if(response.ok&&response.redirected&&new URL(response.url).origin===location.origin){
     status.textContent='Respuesta recibida. Abriendo resultados…';navigating=true;location.assign(response.url);return;
    }

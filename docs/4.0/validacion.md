@@ -44,3 +44,6 @@ Se solicitan fuentes de la herramienta web_search_call.action.sources además de
 
 ## Corrección de bolsa de plazas
 La revisión 2e916b53912bd23132e8c3c03c3775adab8d057f superó PHP y HTTP; Chromium comprobó que la prospección muestra actividad y bloquea reenvíos, pero falló una espera fija de 1,2 s del contador. Se sustituye por espera condicionada al valor visible. La bolsa excluye vínculos sin plazas, ofertas no aceptadas y completamente reorientadas sin compromisos, manteniendo ofertas positivas pendientes, confirmaciones y asignaciones incluso incoherentes para revisión. El filtro no borra datos y respeta curso, grupo y permisos. Se amplían pruebas HTTP con casos ficticios. Pendiente nueva CI.
+
+## Corrección de HTTP 404 en prospección y verificación web
+La propiedad DOM form.action quedaba ocultada por el campo oculto name=action del formulario, lo que podía enviar el POST a una ruta inválida y provocar HTTP 404 inmediato. Se usa getAttribute('action') y la URL del documento, restringiendo el destino al mismo origen. Se cambia la versión de app.js para invalidar caché. La prueba Chromium intercepta toda petición de prospección, comprueba la URL exacta y verifica tanto un error simulado como el retorno 303 sin repetir POST. No se utiliza una clave real. Pendiente CI y prueba real en Ubuntu.

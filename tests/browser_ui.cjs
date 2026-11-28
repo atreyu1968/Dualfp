@@ -55,19 +55,28 @@ const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
     await visit(p,'web_prospecting');
     const form=p.locator('form:has(input[name=action][value=aw_search])'),button=form.locator('button').last();
     await form.locator('[name=sector]').fill('Asesoría ficticia');await form.locator('[name=zone]').fill('Alcalá');await form.locator('[name=limit]').fill('5');await form.locator('[name=confirm]').check();
-    let requests=0,release;const gate=new Promise(r=>release=r);
-    await p.route('**/index.php?*',async route=>{
-     if(route.request().method()==='POST'&&route.request().postData()?.includes('action=aw_search')){requests++;await gate;await route.fulfill({status:503,contentType:'text/html',body:'<section class="error-card"><h1>Servicio no disponible</h1><p>Fallo simulado sin API real</p></section>'});}
-     else await route.continue();
+    let requests=0,release,success=false;const targets=[];const gate=new Promise(r=>release=r);
+    const expectedUrl=p.url();
+    // Intercept all prospecting POSTs, including wrong paths, so the test cannot consume API.
+    await p.route('**/*',async route=>{
+     const req=route.request();
+     if(req.method()==='POST'&&new URLSearchParams(req.postData()||'').get('action')==='aw_search'){
+      requests++;targets.push(req.url());await gate;
+      if(success)await route.fulfill({status:303,headers:{location:base+'?v=web_prospecting'}});
+      else await route.fulfill({status:503,contentType:'text/html',body:'<section class="error-card"><h1>Servicio no disponible</h1><p>Fallo simulado sin API real</p></section>'});
+     }else await route.continue();
     });
     try{
      await button.click();await form.locator('[data-ai-wait]:not([hidden])').waitFor({state:'visible'});
      check(await button.isDisabled(),'Prospección muestra actividad y bloquea reenvío');
      await form.locator('[data-ai-elapsed]').filter({hasText:/^[1-9][0-9]* s$/}).waitFor({state:'visible',timeout:8000});check(true,'Cronómetro de consulta avanza');
-     check(requests===1,'Una sola petición simulada');
+     check(requests===1&&targets[0]===expectedUrl,'Una sola petición simulada al endpoint real, no al campo action');
     }finally{release();}
     await form.locator('.ai-wait-error').waitFor({state:'visible'});
     check((await form.locator('[data-ai-detail]').innerText()).includes('Fallo simulado')&&!await button.isDisabled(),'Error visible y formulario recuperado sin reenvío automático');
+    success=true;
+    await Promise.all([p.waitForNavigation(),button.click()]);
+    check(p.url()===base+'?v=web_prospecting'&&requests===2&&targets[1]===expectedUrl,'Redirección 303 devuelve al listado sin reenviar POST');
    }
    await ctx.close();
   }
