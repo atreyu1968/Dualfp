@@ -139,3 +139,10 @@ $_SESSION=['role'=>'admin'];$d['links'][$c][$e]['confirmed']=0;
 rc_check(!isset(group_confirmed_links($d,$c)[$e])&&isset($d['links'][$c][$e]),'Sin plazas no hay colaboracion operativa; conserva registro');
 $d['links'][$c][$e]['confirmed']=2;
 rc_check(isset(group_confirmed_links($d,$c)[$e]),'Con plazas confirmadas aparece en grupo');
+
+$_SESSION=['role'=>'admin'];$d['feoe_calendar'][$c]['students']['A01']['pattern']=['group'=>'g1','start'=>'2027-01-05','end'=>'2027-01-20','week'=>[2=>300,3=>300,6=>180]];
+rc_check(fc_minutes($d,$c,'A01','2027-01-05')===300&&fc_minutes($d,$c,'A01','2027-01-06')===0,'Patron particular respeta exclusiones del centro');
+rc_check(fc_minutes($d,$c,'A01','2027-01-16')===240,'Excepcion fechada prevalece sobre patron individual');
+rc_check((fc_dates($d,$c,'A01')['2027-01-19']??0)===300,'Periodo particular se extiende mas alla del grupo');
+rc_check(fc_period_valid($c,'2027-01-01','2027-08-31')&&!fc_period_valid($c,'2027-01-01','2027-09-01'),'Limites del curso individual');
+unset($d['feoe_calendar'][$c]['students']['A01']['pattern']);rc_check(!fc_pattern($d,$c,'A01')['custom'],'Restauracion del patron heredado');
