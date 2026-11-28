@@ -108,3 +108,7 @@ rc_check(fc_group_filter($rr['A01'],'pending')&&!fc_group_filter($rr['A02'],'pen
 rc_check(fc_group_filter($rr['A02'],'unassigned')&&!fc_group_filter($rr['A02'],'risk'),'Sin empresa separado del riesgo de horas');
 rc_check(fc_group_filter($rr['A01'],'outside'),'Filtro horas historicas');
 $_SESSION=['role'=>'company','company'=>master_id($e)];rc_check(!fc_group_scope($d,$c,'g1'),'Empresa no accede al resumen colectivo docente');
+
+$tot=fc_month_totals([['Fecha','Alumno/a','Grupo','Minutos previstos','Estado','Minutos efectivos','Revisión'],['2027-01-01','A','G',360,'Asistencia',180,'Revisada'],['2027-01-02','A','G',360,'Sin registrar','',''],['2027-01-03','A','G',360,'Prevista','',''],['2027-01-04','A','G',0,'Fuera del calendario actual · Asistencia',60,'Revisada']]);
+rc_check($tot['planned']===1080&&$tot['done']===180&&$tot['reviewed']===180,'Parte imprimible calcula horas del mes');
+rc_check($tot['pending']===360&&$tot['future']===360&&$tot['absent']===180&&$tot['outside']===60,'Parte imprimible separa incidencias y horas historicas');
