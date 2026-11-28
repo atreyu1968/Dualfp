@@ -1270,7 +1270,7 @@ function fc_action(string $action,array &$d):string{
 function fc_closed_ui(array $d,string $cid,bool $ed):void{
  echo '<section class="card"><h2>Días no lectivos del centro</h2><p>Se excluyen de todas las jornadas individuales. Introduzca los festivos y días no lectivos aplicables al centro.</p>';
  $rows=$d['feoe_calendar'][$cid]['closed_days']??[];ksort($rows);foreach($rows as $day=>$reason){echo '<p>'.h($day.' · '.$reason).'</p>';if($ed){form_start('fc_closed',['c'=>$cid,'day'=>$day,'remove'=>'yes']);end_form('Retirar exclusión');}}
- if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');}echo '</section>';
+ if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');echo '<details><summary>Importar calendario en bloque (CSV)</summary><p>Copie las filas de un CSV UTF-8 separado por punto y coma: fecha;motivo. Una fila por día, AAAA-MM-DD. Las fechas existentes se conservan; no se borran registros.</p>';form_start('fc_import',['c'=>$cid]);area('calendar_csv','Contenido CSV','fecha;motivo');end_form('Validar e incorporar fechas');echo '</details>';}echo '</section>';
 }
 function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
  if(!fc_group_scope($d,$cid,$gid))return;$week=$d['feoe_calendar'][$cid]['groups'][$gid]['week']??[];
@@ -1280,7 +1280,7 @@ function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
 function fc_student_ui(array $d,string $cid,string $sid,bool $ed):void{
  $days=fc_dates($d,$cid,$sid);$st=$d['students'][$cid][$sid];$rows=$d['attendance'][$cid][$sid]??[];
  echo '<section class="card"><h3>Calendario individual FEOE</h3><p>'.h(count($days).' jornadas · '.number_format(array_sum($days)/60,2,',','.').' horas programadas').'</p>';
- if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';fc_month_ui($d,$cid,$sid,$days);
+ if(!fc_read_scope($d,$cid,$sid))return;if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';fc_month_ui($d,$cid,$sid,$days);$reportMonths=[];foreach(array_unique(array_merge(array_keys($days),array_keys($rows))) as $date)if(isset($days[$date])||fc_record_visible($st,$rows[$date]??[]))$reportMonths[substr($date,0,7)]=true;ksort($reportMonths);if($reportMonths){echo '<details><summary>Descargar parte mensual CSV</summary>';foreach(array_keys($reportMonths) as $month)echo '<p><a class="button secondary" href="'.h('?v=fc_export&c='.rawurlencode($cid).'&student='.rawurlencode($sid).'&month='.rawurlencode($month)).'">'.h($month.' · Descargar asistencia').'</a></p>';echo '</details>';}
  echo '<div class="scroll"><table><thead><tr><th>Fecha</th><th>Minutos previstos</th><th>Asistencia</th></tr></thead><tbody>';
  foreach($days as $day=>$m){$r=$rows[$day]??[];$valid=($r['company']??null)===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));echo '<tr><td>'.h($day).'</td><td>'.h($m).'</td><td>'.h($valid?($r['status']??'Pendiente'):'Pendiente').'</td></tr>';}echo '</tbody></table></div>';
  if($ed&&in_array($_SESSION['role']??'',['admin','tutor'],true)&&$cid===$d['settings']['active']){echo '<h4>Excepciones y recuperaciones</h4>';foreach($d['feoe_calendar'][$cid]['students'][$sid]['days']??[] as $day=>$r){echo '<p>'.h($day.' · '.$r['minutes'].' min · '.$r['reason']).'</p>';form_start('fc_student',['c'=>$cid,'student'=>$sid,'day'=>$day,'remove'=>'yes']);end_form('Restaurar jornada de grupo');}form_start('fc_student',['c'=>$cid,'student'=>$sid]);input('day','Fecha','','date',true);input('minutes','Minutos previstos (0 = cancelar jornada)',0,'number',true);input('reason','Motivo / recuperación','','text',true);end_form('Guardar excepción individual');}echo '</section>';
@@ -1314,4 +1314,42 @@ function fc_month_ui(array $d,string $cid,string $sid,array $days):void{
  for($i=1;$i<=$n;$i++){$day=$ym.'-'.str_pad((string)$i,2,'0',STR_PAD_LEFT);$m=$days[$day]??0;$a=$d['attendance'][$cid][$sid][$day]??[];$status='Sin FEOE';$class='off';if(isset($d['feoe_calendar'][$cid]['closed_days'][$day])){$status='No lectivo';$class='closed';}elseif($m){$status=$day>$today?'Prevista':'Sin registrar';$class=$day>$today?'planned':'pending';if($day<=$today&&fc_record_visible($st,$a)){if(($a['status']??'')==='Asistencia'){$class=(int)$a['minutes']>=$m?'done':'partial';$status=$class==='done'?'Realizada':'Parcial';}elseif(in_array($a['status']??'',['Ausencia justificada','Ausencia no justificada'],true)){$class='absent';$status=$a['status'];}}}
  echo '<div class="fc-day fc-'.h($class).'" title="'.h($day.' · '.$status).'"><b>'.h($i).'</b><small>'.h($status).'</small>'.($m?'<small>'.h(fc_h($m)).'</small>':'').'</div>';}
  echo '</div></div>';}echo '</div><p class="muted">Una jornada sin registrar no se considera falta. Las horas fuera del calendario se mantienen separadas hasta su revisión.</p>';
+}
+
+/* Bulk CSV calendar import: strict date format, additive and atomic. */
+function fc_parse_csv(string $raw,string $cid):array{
+ if(strlen($raw)>100000)throw new InvalidArgumentException('CSV demasiado grande');
+ if(!preg_match('/^(20[0-9]{2})-(20[0-9]{2})$/D',$cid,$years))throw new InvalidArgumentException('Curso inválido');
+ $from=$years[1].'-09-01';$to=$years[2].'-08-31';$raw=preg_replace('/^\xEF\xBB\xBF/','',$raw);$lines=preg_split('/\r\n|\n|\r/',$raw);$out=[];
+ foreach($lines as $i=>$line){if(trim($line)==='')continue;$r=str_getcsv($line,';','"','');if($i===0&&strtolower(trim($r[0]??''))==='fecha')continue;
+  $day=trim($r[0]??'');$reason=trim($r[1]??'');
+  if(count($r)!==2||!cv_date($day)||$day<$from||$day>$to||$reason===''||strlen($reason)>300||!preg_match('//u',$reason))throw new InvalidArgumentException('Fila '.($i+1).': fecha o motivo inválido (use AAAA-MM-DD;motivo dentro del curso)');
+  if(isset($out[$day])&&$out[$day]!==$reason)throw new InvalidArgumentException('Fecha duplicada con motivos distintos: '.$day);$out[$day]=$reason;
+ }
+ if(!$out||count($out)>366)throw new InvalidArgumentException('Debe incluir entre 1 y 366 fechas');ksort($out);return $out;
+}
+function fc_import(array &$d):string{
+ require_admin();$cid=field('c');if($cid!==$d['settings']['active'])fail('Solo curso activo',403);editable($d,$cid);
+ $raw=$_POST['calendar_csv']??null;if(!is_string($raw))fail('CSV inválido');
+ try{$rows=fc_parse_csv($raw,$cid);}catch(InvalidArgumentException $e){fail($e->getMessage());}
+ $old=$d['feoe_calendar'][$cid]['closed_days']??[];$added=0;$skipped=0;
+ foreach($rows as $day=>$reason){if(isset($old[$day])){$skipped++;continue;}$d['feoe_calendar'][$cid]['closed_days'][$day]=$reason;$d['feoe_calendar_history'][$cid][]=['action'=>'fc_import','day'=>$day,'before'=>null,'after'=>$reason,'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];$added++;}
+ audit($d,'Importación calendario FEOE: '.$added.' nuevas fechas',$cid);flash($added.' días incorporados; '.$skipped.' fechas existentes conservadas. No se eliminan asistencias previas.');return '?v=courses&c='.rawurlencode($cid);
+}
+function fc_read_scope(array $d,string $cid,string $sid):bool{
+ if(at_scope($d,$cid,$sid))return true;$s=$d['students'][$cid][$sid]??[];$lid=(string)($s['company']??'');
+ return ($_SESSION['role']??'')==='company'&&$lid!==''&&isset($d['links'][$cid][$lid])&&master_id($lid)===($_SESSION['company']??'')&&company_active($d,master_id($lid));
+}
+function fc_report_rows(array $d,string $cid,string $sid,string $month,string $today):array{
+ $st=$d['students'][$cid][$sid];$days=fc_dates($d,$cid,$sid);$records=$d['attendance'][$cid][$sid]??[];$rows=[['Fecha','Alumno/a','Grupo','Minutos previstos','Estado','Minutos efectivos','Revisión']];
+ $all=array_unique(array_merge(array_keys($days),array_keys($records)));sort($all);
+ foreach($all as $day){if(substr($day,0,7)!==$month)continue;$m=$days[$day]??0;$a=$records[$day]??[];$visible=fc_record_visible($st,$a);if(!$m&&!$visible)continue;
+ $state=$visible?($a['status']??'Sin registrar'):($day>$today?'Prevista':'Sin registrar');if(!$m)$state='Fuera del calendario actual · '.$state;
+ $rows[]=[$day,$st['name'],$d['courses'][$cid]['groups'][$st['group']]['name']??'',$m,$state,$visible?(int)($a['minutes']??0):'', $visible?(!empty($a['reviewed'])?'Revisada':'Pendiente'):''];
+ }return $rows;
+}
+function fc_export(array $d,string $cid):never{
+ $sid=(string)($_GET['student']??'');$month=(string)($_GET['month']??'');if(!fc_read_scope($d,$cid,$sid))fail('Alumno no autorizado',403);
+ if(!preg_match('/^20[0-9]{2}-(0[1-9]|1[0-2])$/D',$month))fail('Mes inválido');
+ download('asistencia-'.$cid.'-'.safe_name($sid).'-'.$month.'.csv',csv(fc_report_rows($d,$cid,$sid,$month,date('Y-m-d'))),'text/csv; charset=utf-8');
 }

@@ -84,3 +84,12 @@ rc_check($sum['absent']===180&&$sum['pending']===0&&$sum['future']>0,'Resumen di
 rc_check($sum['remaining']===1620,'Horas restantes sobre objetivo de grupo');
 $sum=fc_summary($d,$c,'A02','2027-01-08');
 rc_check($sum['pending']>0&&$sum['absent']===0,'Sin registro no equivale a ausencia');
+
+$import=fc_parse_csv("fecha;motivo\n2027-01-06;Festivo\n2027-01-07;No lectivo",$c);
+rc_check(count($import)===2&&$import['2027-01-06']==='Festivo','Importacion CSV valida');
+try{fc_parse_csv("2027-02-30;Invalido",$c);rc_check(false,'Rechaza fecha imposible');}catch(InvalidArgumentException $ex){rc_check(true,'Rechaza fecha imposible');}
+try{fc_parse_csv("2029-01-01;Otro curso",$c);rc_check(false,'Rechaza fecha fuera del curso');}catch(InvalidArgumentException $ex){rc_check(true,'Rechaza fecha fuera del curso');}
+$_SESSION=['role'=>'admin'];$report=fc_report_rows($d,$c,'A01','2027-01','2027-01-08');
+rc_check(count(array_filter($report,fn($row)=>str_contains($row[4]??'','Fuera del calendario actual')))===1,'Parte conserva asistencia historica separada');
+$_SESSION=['role'=>'company','company'=>master_id($e)];rc_check(fc_read_scope($d,$c,'A01'),'Empresa consulta alumno propio');
+$_SESSION=['role'=>'company','company'=>'unknown'];rc_check(!fc_read_scope($d,$c,'A01'),'Empresa ajena no descarga asistencia');
