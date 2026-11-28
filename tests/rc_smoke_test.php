@@ -188,3 +188,16 @@ $receipt=tech_backup_parse(json_encode(['schema'=>1,'verified_at'=>$now-86400,'b
 rc_check($receipt['age']===86400&&$receipt['bytes']===1048576,'Recibo de copia calcula antiguedad y tamano');
 rc_check(tech_backup_parse('not json',$now)===[]&&tech_backup_parse('{"schema":1,"verified_at":1,"bytes":0}',$now)===[],'Recibo rechaza datos corruptos');
 rc_check(tech_backup_parse(json_encode(['schema'=>1,'verified_at'=>$now+3600,'bytes'=>10]),$now)===[],'Recibo rechaza fecha futura');
+
+$root=sys_get_temp_dir().'/dualfp-integrity-'.uid();mkdir($root,0700);
+try{
+ $id=str_repeat('a',24);$v=str_repeat('b',24);$orphan=str_repeat('c',24);$missing=str_repeat('d',24);
+ file_put_contents($root.'/'.$id,'original');file_put_contents($root.'/'.$v,'rejected');file_put_contents($root.'/'.$orphan,'orphan');file_put_contents($root.'/batch-'.str_repeat('e',24),'temp');
+ $data=['docs'=>[$id=>['sha256'=>hash('sha256','original'),'size'=>8,'withdrawn'=>true]],'signature_requests'=>[['doc'=>$id,'original_hash'=>hash('sha256','original'),'current'=>$id,'current_hash'=>hash('sha256','original'),'rejected_versions'=>[['file'=>$v,'sha256'=>hash('sha256','rejected')]]]]];
+ $inv=di_file_refs($data);rc_check(count($inv['refs'])===2&&isset($inv['refs'][$v]),'Inventario conserva versiones rechazadas y retiradas');
+ rc_check(di_file_check($root,$id,$inv['refs'][$id])===[],'Archivo y huella coinciden');
+ rc_check(in_array('Archivo ausente o no regular',di_file_check($root,$missing,[]),true),'Detecta archivo ausente');
+ file_put_contents($root.'/'.$id,'alterado');rc_check(in_array('Contenido distinto a la huella registrada',di_file_check($root,$id,$inv['refs'][$id]),true),'Detecta alteracion de igual longitud');
+ $o=di_file_orphans($root,$inv['refs']);rc_check($o['complete']&&$o['count']===1&&$o['sample']===[$orphan],'Inventario distingue huerfano de lote temporal y versiones rechazadas');
+ rc_check(di_file_check($root,'../invalid',[])===['Referencia inválida'],'Rechaza identificadores no seguros');
+}finally{foreach(glob($root.'/*')?:[] as $f)unlink($f);rmdir($root);}

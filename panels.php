@@ -1738,3 +1738,68 @@ function tech_update_ui(array $d,array $s,string $cid):void{
  if($remote&&$s['revision']&&$remote!==$s['revision'])echo '<p><a href="https://github.com/atreyu1968/Dualfp/compare/'.h($s['revision']).'...'.h($remote).'" target="_blank" rel="noopener noreferrer">Comparar revisiones</a></p>';
  form_start('tech_update_check',['c'=>$cid]);end_form('Comprobar GitHub');echo '<p>Una revisión diferente no garantiza que sea posterior o estable. Consulte las pruebas de GitHub. La instalación sigue requiriendo el actualizador Ubuntu y confirmación por consola.</p></section>';
 }
+
+
+/* File inventory includes archived, withdrawn and rejected versions across all courses.
+   Explicit, paged inspection; never reads an arbitrary path or repairs files. */
+function di_file_refs(array $d):array{
+ $refs=[];$invalid=0;
+ $add=function($id,$hash,$size,$type)use(&$refs,&$invalid){
+  if(!is_string($id)||!preg_match('/^[a-f0-9]{24}$/D',$id)){$invalid++;return;}
+  $refs[$id][]=['hash'=>$hash,'size'=>$size,'type'=>$type];
+ };
+ foreach($d['docs']??[] as $id=>$r)$add($id,$r['sha256']??null,$r['size']??null,'Documento');
+ foreach($d['agreements']??[] as $rows)foreach($rows as $id=>$r)$add($id,$r['sha256']??null,$r['size']??null,'Convenio');
+ foreach($d['signature_requests']??[] as $r){
+  $add($r['doc']??null,$r['original_hash']??null,null,'Original de firma');
+  $add($r['current']??null,$r['current_hash']??null,null,'Versión vigente de firma');
+  foreach(['versions','rejected_versions'] as $key)foreach($r[$key]??[] as $v)$add($v['file']??null,$v['sha256']??null,null,'Versión histórica de firma');
+  if(isset($r['candidate']))$add($r['candidate']['file']??null,$r['candidate']['sha256']??null,null,'Versión pendiente de revisión');
+ }
+ ksort($refs,SORT_STRING);return ['refs'=>$refs,'invalid'=>$invalid];
+}
+function di_file_check(string $root,string $id,array $refs):array{
+ if(!preg_match('/^[a-f0-9]{24}$/D',$id))return ['Referencia inválida'];
+ $p=$root.'/'.$id;
+ if(is_link($p))return ['Enlace simbólico no permitido'];
+ if(!is_file($p))return ['Archivo ausente o no regular'];
+ if(!is_readable($p))return ['Archivo no legible'];
+ $size=@filesize($p);if($size===false)return ['No se pudo consultar tamaño'];
+ $issues=[];$hashes=[];
+ foreach($refs as $r){
+  if($r['size']!==null&&(!is_numeric($r['size'])||(int)$r['size']!==$size))$issues[]='Tamaño distinto al registrado';
+  if($r['hash']!==null&&$r['hash']!==''){
+   if(!is_string($r['hash'])||!preg_match('/^[a-f0-9]{64}$/D',$r['hash']))$issues[]='Huella registrada inválida';else $hashes[$r['hash']]=true;
+  }
+ }
+ if(count($hashes)>1)$issues[]='Huellas registradas contradictorias';
+ if(!$hashes)$issues[]='Sin huella histórica verificable';
+ elseif($size>10*1024*1024)$issues[]='Huella no comprobada: supera límite de 10 MiB';
+ else{$actual=@hash_file('sha256',$p);if($actual===false)$issues[]='No se pudo calcular huella';else foreach($hashes as $expected=>$_)if(!hash_equals($expected,$actual)){$issues[]='Contenido distinto a la huella registrada';break;}}
+ return array_values(array_unique($issues));
+}
+function di_file_orphans(string $root,array $refs,int $limit=10000):array{
+ $out=['count'=>0,'sample'=>[],'scanned'=>0,'complete'=>true];
+ try{foreach(new DirectoryIterator($root) as $entry){if($entry->isDot())continue;if($out['scanned'] >= $limit){$out['complete']=false;break;}$out['scanned']++;
+  $id=$entry->getFilename();if(!preg_match('/^[a-f0-9]{24}$/D',$id)||isset($refs[$id]))continue;
+  $out['count']++;if(count($out['sample'])<50)$out['sample'][]=$id;
+ }}catch(UnexpectedValueException $e){$out['complete']=false;}
+ return $out;
+}
+function di_files_ui(array $d,string $dir,string $cid):void{
+ require_admin();$base='?v=integrity&c='.rawurlencode($cid).'&filecheck=1';
+ echo '<section class="card"><h2>Integridad física de documentos · todos los cursos</h2><p>Comprobación manual, en páginas de 25 archivos. Incluye documentos retirados y versiones históricas de firma. La huella comprueba contenido, no validez jurídica de la firma.</p>';
+ if(($_GET['filecheck']??'')!=='1'){echo '<p><a class="button secondary" href="'.h($base).'">Comprobar archivos</a></p></section>';return;}
+ $root=$dir.'/files';
+ if(!is_dir($root)||is_link($root)||!is_readable($root)){echo '<p>Almacenamiento documental no disponible para comprobación.</p></section>';return;}
+ $inv=di_file_refs($d);$refs=$inv['refs'];$total=count($refs);$pages=max(1,(int)ceil($total/25));
+ $page=filter_var($_GET['filepage']??1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>$pages]])?:1;
+ $slice=array_slice($refs,($page-1)*25,25,true);$issues=0;
+ echo '<p>'.h($total).' archivos referenciados · '.h($inv['invalid']).' referencias con identificador inválido · página '.h($page).' de '.h($pages).'</p><div class="scroll"><table><thead><tr><th>Identificador</th><th>Tipos de referencia</th><th>Resultado</th></tr></thead><tbody>';
+ foreach($slice as $id=>$r){$find=di_file_check($root,(string)$id,$r);if($find)$issues++;echo '<tr><td>'.h($id).'</td><td>'.h(implode(', ',array_unique(array_column($r,'type')))).'</td><td>'.h($find?implode(' · ',$find):'Coincide con registros comprobables').'</td></tr>';}
+ echo '</tbody></table></div><p>'.h($issues).' archivos con incidencias o comprobaciones limitadas en esta página.</p>';
+ if($page>1)echo '<a class="button secondary" href="'.h($base.'&filepage='.($page-1)).'">Anterior</a> ';
+ if($page<$pages)echo '<a class="button secondary" href="'.h($base.'&filepage='.($page+1)).'">Siguiente</a> ';
+ if($page===1){$o=di_file_orphans($root,$refs);echo '<h3>Posibles archivos huérfanos</h3><p>'.h($o['count']).' sin referencia conocida entre '.h($o['scanned']).' entradas examinadas. '.h($o['complete']?'Recorrido completado.':'Recorrido parcial o no disponible.').' Se excluyen lotes temporales y nombres no reconocidos.</p>';if($o['sample'])echo '<details><summary>Identificadores (hasta 50)</summary><pre class="pre">'.h(implode("\n",$o['sample'])).'</pre></details>';}
+ echo '<p>Solo se muestran identificadores; no se descargan, alteran, eliminan ni restauran archivos. Los posibles huérfanos requieren revisión técnica antes de cualquier intervención.</p></section>';
+}
