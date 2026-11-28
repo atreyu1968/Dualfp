@@ -805,14 +805,29 @@ function bp_group_needs(array $d,string $cid,array $groups):array{
  foreach(active_company_links($d,$cid) as $lid=>$l){$gid=$l['group']??'';if(isset($out[$gid]))$out[$gid]['free']+=max(0,(int)($l['confirmed']??0)-count_assigned($d,$cid,(string)$lid));}
  foreach($out as &$r)$r['need']=max(0,$r['students']-$r['assigned']-$r['free']);unset($r);return $out;
 }
+/* The placement pool is not the directory. Keep genuine offers and actual commitments. */
+function bp_pool_rows(array $d,string $cid,array $groups,string $filter=''):array{
+ $rows=[];
+ foreach($d['companies'] as $mid=>$e){
+  if(!company_active($d,(string)$mid))continue;
+  foreach(company_offer_rows($d,$cid,(string)$mid) as $gid=>$r){
+   if(!isset($groups[$gid])||($filter!==''&&$filter!==$gid))continue;
+   $state=bp_state($d,$cid,(string)$mid,$gid,$r);
+   $offered=max(0,(int)$r['requested']-ba_consumed($d,$cid,(string)$mid,(string)$gid,(string)$r['at']));
+   if((int)$r['confirmed']<=0&&(int)$r['assigned']<=0&&($offered<=0||in_array($state,['No aceptada','Reorientada'],true)))continue;
+   $rows[]=[$mid,$gid,$r,$state];
+  }
+ }
+ usort($rows,fn($a,$b)=>strcmp(company_display($d['companies'][$a[0]]),company_display($d['companies'][$b[0]])));
+ return $rows;
+}
 function bp_panel(array $d,string $cid):void{
  $role=$_SESSION['role']??'';if(!in_array($role,['admin','tutor'],true))fail('Acceso no autorizado',403);course($d,$cid);
  $groups=$role==='admin'?groups(course($d,$cid)):array_map(fn($g)=>$g['name'],tutor_groups($d,$cid));$filter=(string)($_GET['g']??'');if($filter!==''&&!isset($groups[$filter]))fail('Grupo no autorizado',403);
- $rows=[];foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;foreach(company_offer_rows($d,$cid,(string)$mid) as $gid=>$r){if(!isset($groups[$gid])||($filter!==''&&$filter!==$gid))continue;$rows[]=[$mid,$gid,$r,bp_state($d,$cid,(string)$mid,$gid,$r)];}}
- usort($rows,fn($a,$b)=>strcmp(company_display($d['companies'][$a[0]]),company_display($d['companies'][$b[0]])));
+ $rows=bp_pool_rows($d,$cid,$groups,$filter);
  $req=0;$conf=0;$assigned=0;foreach($rows as $x){if(!in_array($x[3],['No aceptada','Reorientada'],true))$req+=max(0,$x[2]['requested']-ba_consumed($d,$cid,(string)$x[0],(string)$x[1],(string)$x[2]['at']));$conf+=$x[2]['confirmed'];$assigned+=$x[2]['assigned'];}
- echo '<div class="workspace"><h1>Bolsa de plazas FEOE</h1><p>Ofertas por grupo, acuerdos confirmados y alumnado asignado. Los datos se refieren al curso seleccionado.</p><div class="metrics">';panel_metric('Ofertadas', $req);panel_metric('Confirmadas',$conf);panel_metric('Asignadas',$assigned);panel_metric('Confirmadas libres',max(0,$conf-$assigned));echo '</div><section class="card"><h2>Necesidades por grupo</h2><p>Estimación según alumnado registrado, asignaciones y plazas confirmadas libres; no verifica compatibilidad, calendario ni requisitos individuales.</p><div class="scroll"><table><thead><tr><th>Grupo</th><th>Alumnado</th><th>Asignado</th><th>Plazas libres</th><th>Déficit estimado</th></tr></thead><tbody>';foreach(bp_group_needs($d,$cid,$groups) as $gid=>$need)echo '<tr><td>'.h($groups[$gid]).'</td><td>'.h($need['students']).'</td><td>'.h($need['assigned']).'</td><td>'.h($need['free']).'</td><td>'.h($need['need']).'</td></tr>';echo '</tbody></table></div></section><section class="card"><form method="get" class="fields"><input type="hidden" name="v" value="placement_pool"><input type="hidden" name="c" value="'.h($cid).'">';select_field('g','Grupo',[''=>'Todos los autorizados']+$groups,$filter);echo '<button class="secondary">Filtrar</button></form><div class="scroll"><table><thead><tr><th>Empresa</th><th>Grupo</th><th>Oferta</th><th>Confirmadas</th><th>Asignadas</th><th>Libres</th><th>Estado</th><th>Capacidad anual</th></tr></thead><tbody>';
- foreach($rows as [$mid,$gid,$r,$state])echo '<tr><td><a href="?v=shared_directory&amp;e='.h($mid).'">'.h(company_display($d['companies'][$mid])).'</a></td><td>'.h($groups[$gid]).'</td><td>'.h($r['requested']).'</td><td>'.h($r['confirmed']).'</td><td>'.h($r['assigned']).'</td><td>'.h(max(0,$r['confirmed']-$r['assigned'])).'</td><td>'.h($state).'</td><td>'.h($d['placement_capacity'][$cid][$mid]['total']??'Sin límite pactado registrado').'</td></tr>';
+ echo '<div class="workspace"><h1>Bolsa de plazas FEOE</h1><p>Solo empresas con ofertas de plazas activas, plazas confirmadas o alumnado asignado en el curso y grupo seleccionados. Las fichas sin plazas, las ofertas rechazadas y las reorientadas por completo se conservan en el directorio y su historial.</p><div class="metrics">';panel_metric('Ofertadas', $req);panel_metric('Confirmadas',$conf);panel_metric('Asignadas',$assigned);panel_metric('Confirmadas libres',max(0,$conf-$assigned));echo '</div><section class="card"><h2>Necesidades por grupo</h2><p>Estimación según alumnado registrado, asignaciones y plazas confirmadas libres; no verifica compatibilidad, calendario ni requisitos individuales.</p><div class="scroll"><table><thead><tr><th>Grupo</th><th>Alumnado</th><th>Asignado</th><th>Plazas libres</th><th>Déficit estimado</th></tr></thead><tbody>';foreach(bp_group_needs($d,$cid,$groups) as $gid=>$need)echo '<tr><td>'.h($groups[$gid]).'</td><td>'.h($need['students']).'</td><td>'.h($need['assigned']).'</td><td>'.h($need['free']).'</td><td>'.h($need['need']).'</td></tr>';echo '</tbody></table></div></section><section class="card"><form method="get" class="fields"><input type="hidden" name="v" value="placement_pool"><input type="hidden" name="c" value="'.h($cid).'">';select_field('g','Grupo',[''=>'Todos los autorizados']+$groups,$filter);echo '<button class="secondary">Filtrar</button></form><p>'.h(count($rows)).' ofertas o colaboraciones con plazas en la selección.</p><div class="scroll"><table id="placement-pool-table"><thead><tr><th>Empresa</th><th>Grupo</th><th>Oferta</th><th>Confirmadas</th><th>Asignadas</th><th>Libres</th><th>Estado</th><th>Capacidad anual</th></tr></thead><tbody>';if(!$rows)echo '<tr><td colspan="8">No hay ofertas activas ni plazas confirmadas o asignadas para esta selección.</td></tr>';
+ foreach($rows as [$mid,$gid,$r,$state])echo '<tr><td><a href="?v=shared_directory&amp;c='.h($cid).'&amp;e='.h($mid).'">'.h(company_display($d['companies'][$mid])).'</a></td><td>'.h($groups[$gid]).'</td><td>'.h($r['requested']).'</td><td>'.h($r['confirmed']).'</td><td>'.h($r['assigned']).'</td><td>'.h(max(0,$r['confirmed']-$r['assigned'])).'</td><td>'.h($state).'</td><td>'.h($d['placement_capacity'][$cid][$mid]['total']??'Sin límite pactado registrado').'</td></tr>';
  echo '</tbody></table></div></section></div>';
 }
 

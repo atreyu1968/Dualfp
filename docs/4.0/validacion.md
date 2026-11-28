@@ -41,3 +41,6 @@ En [CI de E8](https://github.com/atreyu1968/Dualfp/actions/runs/46199527850), la
 
 ## Corrección de prospección web
 Se solicitan fuentes de la herramienta web_search_call.action.sources además de citas de salida. Se exige búsqueda completada y URL exacta acreditada por el proveedor; no se consideran válidas URLs aportadas únicamente por el modelo. Se muestran diagnóstico y duración; progreso indeterminado en navegador y bloqueo de reenvío simultáneo. Pruebas ficticias de parser y demora/error HTTP sin consumir API. Pendiente CI y comprobación con el proveedor real.
+
+## Corrección de bolsa de plazas
+La revisión 2e916b53912bd23132e8c3c03c3775adab8d057f superó PHP y HTTP; Chromium comprobó que la prospección muestra actividad y bloquea reenvíos, pero falló una espera fija de 1,2 s del contador. Se sustituye por espera condicionada al valor visible. La bolsa excluye vínculos sin plazas, ofertas no aceptadas y completamente reorientadas sin compromisos, manteniendo ofertas positivas pendientes, confirmaciones y asignaciones incluso incoherentes para revisión. El filtro no borra datos y respeta curso, grupo y permisos. Se amplían pruebas HTTP con casos ficticios. Pendiente nueva CI.

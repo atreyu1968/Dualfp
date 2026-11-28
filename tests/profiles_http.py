@@ -192,6 +192,30 @@ with tempfile.TemporaryDirectory() as td:
    check(d['links'][c][e1]['confirmed']==3 and d['students'][c]['A01']['company']==e1 and d['students'][c]['A04']['company']==e1,'alternativa conserva plazas y alumnos de origen')
    post(a,'ba_confirm',expect=400,c=c,e=e1,id=aid,confirm='yes')
    check(db()['links'][c][alt['link']]['confirmed']==1,'confirmación repetida no duplica plazas')
+   # Placement pool: directory-only and zero-place links must not appear.
+   d=db()
+   for mid,name in [('ZERO','FICTICIA SIN PLAZAS'),('OTHER','FICTICIA OTRO CURSO'),('PENDING','FICTICIA OFERTA PENDIENTE'),('REJECT','FICTICIA RECHAZADA'),('FULL','FICTICIA REORIENTADA'),('ASSIGNED','FICTICIA ASIGNACION SIN CONFIRMAR')]:
+    d['companies'][mid]=dict(d['companies'][e1],name=name,trade_name='',nif='',emails='',directory_state='')
+   for mid in ['ZERO','REJECT','FULL','ASSIGNED']:
+    d['links'][c][mid]=dict(d['links'][c][e1],group=g,requested=0,confirmed=0)
+   d['links']['2025-2026']={'OTHER':dict(d['links'][c][e1],group=g,requested=3,confirmed=3)}
+   at='2026-09-01T10:00:00+00:00'
+   for mid in ['PENDING','REJECT','FULL']:
+    d.setdefault('directory_offers',{}).setdefault(c,{})[mid]=[{'group_interest':g,'requested':2,'at':at}]
+   d.setdefault('placement_decisions',{}).setdefault(c,{})['REJECT']={g:{'state':'No aceptada','offer_at':at}}
+   d['placement_decisions'][c]['FULL']={g:{'state':'Reorientada','offer_at':at}}
+   d['students'][c]['A03']['company']='ASSIGNED'
+   (data/'data.json').write_text(json.dumps(d))
+   def pool(session,**filters):
+    r=get(session,'placement_pool',c=c,**filters);check(r.status_code==200,'bolsa accesible')
+    return BeautifulSoup(r.text,'html.parser').select_one('#placement-pool-table').get_text(' ',strip=True)
+   for session in [a,teacher]:
+    txt=pool(session,g=g)
+    check(all(name not in txt for name in ['FICTICIA SIN PLAZAS','FICTICIA OTRO CURSO','FICTICIA RECHAZADA','FICTICIA REORIENTADA']),'bolsa excluye vínculos vacíos, otros cursos y ofertas cerradas')
+    check('FICTICIA OFERTA PENDIENTE' in txt and 'FICTICIA ASIGNACION SIN CONFIRMAR' in txt,'bolsa conserva oferta activa y asignación existente aun sin confirmación')
+   txt=pool(a,g='g2');check('FICTICIA OFERTA PENDIENTE' not in txt and 'FICTICIA ASIGNACION SIN CONFIRMAR' not in txt,'filtro de grupo no mezcla plazas')
+   check(get(teacher,'placement_pool',c=c,g='g2').status_code==403,'docente no accede a bolsa de otro grupo')
+   check('ZERO' in db()['companies'] and 'ZERO' in db()['links'][c],'filtrado no elimina empresas ni vínculos históricos')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))

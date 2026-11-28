@@ -63,7 +63,7 @@ const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
     try{
      await button.click();await form.locator('[data-ai-wait]:not([hidden])').waitFor({state:'visible'});
      check(await button.isDisabled(),'Prospección muestra actividad y bloquea reenvío');
-     await p.waitForTimeout(1200);check((await form.locator('[data-ai-elapsed]').innerText())!=='0 s','Cronómetro de consulta avanza');
+     await form.locator('[data-ai-elapsed]').filter({hasText:/^[1-9][0-9]* s$/}).waitFor({state:'visible',timeout:8000});check(true,'Cronómetro de consulta avanza');
      check(requests===1,'Una sola petición simulada');
     }finally{release();}
     await form.locator('.ai-wait-error').waitFor({state:'visible'});
