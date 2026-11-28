@@ -217,7 +217,7 @@ with tempfile.TemporaryDirectory() as td:
    check(get(teacher,'placement_pool',c=c,g='g2').status_code==403,'docente no accede a bolsa de otro grupo')
    check('ZERO' in db()['companies'] and 'ZERO' in db()['links'][c],'filtrado no elimina empresas ni vínculos históricos')
    # Planner: preview, permissions, two segments, closures, existing attendance and stale revisions.
-   d=db();d['students'][c]['A03']['company']='';(data/'data.json').write_text(json.dumps(d))
+   d=db();d['students'][c]['A03'].update(company='',name='Alumno ficticio tercero');(data/'data.json').write_text(json.dumps(d))
    plan=get(a,'calendar_planning',c=c,g=g)
    check(plan.status_code==200 and 'Previsualizar planificación' in plan.text,'planificador administrador')
    check(get(teacher,'teacher',c=c,g=g,p='planning').status_code==200,'planificador docente')
