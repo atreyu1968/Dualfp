@@ -6,9 +6,9 @@ function tutor_company_scope(array $d,string $cid,string $eid):void { $l=partici
 function panel_url(string $v,string $cid='',string $p='',string $g=''):string{return 'index.php?'.http_build_query(array_filter(['v'=>$v,'c'=>$cid,'p'=>$p,'g'=>$g],fn($x)=>$x!==''));}
 function panel_nav(string $role,string $view,string $cid):void {
  $p=(string)($_GET['p']??'home');global $d;$g=($role==='tutor'||($role==='admin'&&$view==='teacher'))?ct_group($d,$cid):(string)($_GET['g']??'');
- $items=match($role){'admin'=>['INICIO'=>['dashboard'=>['◈','Cuadro de mando']], 'EMPRESAS Y CAPTACIÓN'=>['directory'=>['▤','Empresas'],'annual_responses'=>['↻','Renovación anual'],'first_contacts'=>['☎','Primer contacto'],'interests'=>['✓','Solicitudes de interés'],'campaigns'=>['✉','Campañas'],'mail_preparer'=>['✉','Preparar correo'],'inbox'=>['▣','Buzón empresarial']], 'PLAZAS Y SEGUIMIENTO'=>['placement_pool'=>['▦','Bolsa de plazas'],'students'=>['▣','Alumnado'],'attendance'=>['◷','Asistencia FEOE'],'teacher'=>['♙','Mis grupos'],'agenda'=>['◷','Agenda de contactos']], 'DOCUMENTACIÓN'=>['documents'=>['▧','Expedientes'],'agreements'=>['▧','Convenios y renovaciones']], 'ADMINISTRACIÓN'=>['courses'=>['▦','Cursos y grupos'],'teachers'=>['♙','Tutores docentes'],'registrations'=>['✓','Registros'],'migration'=>['▧','Consolidación de datos'],'integrity'=>['✓','Diagnóstico de integridad'],'settings'=>['⚙','Configuración']]],'company'=>['PORTAL EMPRESARIAL'=>['home'=>['◈','Resumen'],'profile'=>['▤','Mi empresa'],'students'=>['♙','Alumnado en prácticas'],'docs'=>['▧','Documentación'],'follow'=>['◷','Seguimiento']], 'GESTIÓN'=>['offers'=>['▦','Mis colaboraciones'],'sites'=>['⌖','Centros de trabajo'],'tutors'=>['♙','Tutores de empresa'],'account'=>['⚙','Mi cuenta']]],'tutor'=>['MI GRUPO'=>['home'=>['◈','Cuadro de mando'],'companies'=>['▤','Empresas y plazas'],'students'=>['▣','Alumnado'],'assignments'=>['✓','Asignación de alumnado'],'attendance'=>['◷','Asistencia FEOE'],'agenda'=>['◷','Agenda de contactos'],'docs'=>['▧','Documentación'],'team'=>['♙','Equipo tutorial'],'account'=>['⚙','Mi cuenta']]],default=>[]};
+ $items=match($role){'admin'=>['INICIO'=>['dashboard'=>['◈','Cuadro de mando']], 'EMPRESAS Y CAPTACIÓN'=>['directory'=>['▤','Empresas'],'annual_responses'=>['↻','Renovación anual'],'first_contacts'=>['☎','Primer contacto'],'interests'=>['✓','Solicitudes de interés'],'campaigns'=>['✉','Campañas'],'mail_preparer'=>['✉','Preparar correo'],'inbox'=>['▣','Buzón empresarial']], 'PLAZAS Y SEGUIMIENTO'=>['placement_pool'=>['▦','Bolsa de plazas'],'students'=>['▣','Alumnado'],'calendar_planning'=>['▦','Planificación FEOE'],'attendance'=>['◷','Asistencia FEOE'],'teacher'=>['♙','Mis grupos'],'agenda'=>['◷','Agenda de contactos']], 'DOCUMENTACIÓN'=>['documents'=>['▧','Expedientes'],'agreements'=>['▧','Convenios y renovaciones']], 'ADMINISTRACIÓN'=>['courses'=>['▦','Cursos y grupos'],'teachers'=>['♙','Tutores docentes'],'registrations'=>['✓','Registros'],'migration'=>['▧','Consolidación de datos'],'integrity'=>['✓','Diagnóstico de integridad'],'settings'=>['⚙','Configuración']]],'company'=>['PORTAL EMPRESARIAL'=>['home'=>['◈','Resumen'],'profile'=>['▤','Mi empresa'],'students'=>['♙','Alumnado en prácticas'],'docs'=>['▧','Documentación'],'follow'=>['◷','Seguimiento']], 'GESTIÓN'=>['offers'=>['▦','Mis colaboraciones'],'sites'=>['⌖','Centros de trabajo'],'tutors'=>['♙','Tutores de empresa'],'account'=>['⚙','Mi cuenta']]],'tutor'=>['MI GRUPO'=>['home'=>['◈','Cuadro de mando'],'companies'=>['▤','Empresas y plazas'],'students'=>['▣','Alumnado'],'assignments'=>['✓','Asignación de alumnado'],'planning'=>['▦','Planificación FEOE'],'attendance'=>['◷','Asistencia FEOE'],'agenda'=>['◷','Agenda de contactos'],'docs'=>['▧','Documentación'],'team'=>['♙','Equipo tutorial'],'account'=>['⚙','Mi cuenta']]],default=>[]};
  if($role==='business_tutor')$items=[];if($role==='company'&&!company_assigned_now($d,$cid,(string)($_SESSION['company']??''))){unset($items['PORTAL EMPRESARIAL']['students'],$items['PORTAL EMPRESARIAL']['follow']);if(!company_confirmed_now($d,$cid,(string)($_SESSION['company']??'')))unset($items['PORTAL EMPRESARIAL']['docs']);}
- echo '<aside class="sidebar" id="main-sidebar"><a class="sidebrand" href="'.h(panel_url(match($role){'admin'=>'dashboard','company'=>'portal','business_tutor'=>'business_tutor','director','signer'=>'signatures',default=>'teacher'},$cid)).'"><span class="side-section">Menú principal</span></a><div class="side-role">'.h(match($role){'admin'=>'Administración del centro','company'=>'Portal de empresas','business_tutor'=>'Tutor empresarial','director'=>'Dirección del centro','signer'=>'Firmante autorizado',default=>'Tutor docente'}).'</div><nav aria-label="Menú principal">';if($role==='business_tutor')echo '<a '.($view==='business_tutor'?'class="selected" aria-current="page" ':'').'href="'.h(panel_url('business_tutor',$cid)).'">◈ Mi alumnado y seguimiento</a>';foreach($items as $section=>$entries){echo '<div class="navlabel">'.h($section).'</div>';foreach($entries as $key=>[$ic,$label]){$selected=$role==='admin'?(($view===$key&&$key!=='teacher')||($key==='directory'&&in_array($view,['company','import']))):(($role==='company'&&$view==='portal'||$role==='tutor'&&$view==='teacher')&&$p===$key);$url=$role==='admin'?panel_url($key,$cid):panel_url($role==='company'?'portal':'teacher',$cid,$key,$g);echo '<a '.($selected?'class="selected" aria-current="page" ':'').'href="'.h($url).'"><span class="navicon">'.h($ic).'</span>'.h($label).'</a>';}}if($role==='admin'&&$view==='teacher'){echo '<div class="navlabel">MIS GRUPOS</div>';foreach(['home'=>'Resumen docente','companies'=>'Empresas y plazas','students'=>'Alumnado de mi grupo','assignments'=>'Asignación de alumnado','attendance'=>'Asistencia FEOE','agenda'=>'Seguimiento','docs'=>'Documentación','team'=>'Equipo tutorial'] as $key=>$label){$url=panel_url('teacher',$cid,$key,$g);echo '<a '.($p===$key?'class="selected" aria-current="page" ':'').'href="'.h($url).'">'.h($label).'</a>';}}echo '<div class="navlabel">AVISOS</div><a '.($view==='notifications'?'class="selected" aria-current="page" ':'').'href="'.h(panel_url('notifications',$cid)).'">Notificaciones</a>';echo '<div class="navlabel">TRAMITACIÓN</div><a '.($view==='signatures'?'class="selected" ':'').'href="'.h(panel_url('signatures',$cid)).'">▧ Portafirmas</a><a '.($view==='messages'?'class="selected" ':'').'href="'.h(msg_url('',$cid)).'">✉ Mensajes'.(($un=msg_total($d))?' <span class="message-count">'.h($un).'</span>':'').'</a>';if($role==='tutor')echo '<div class="navlabel">PLAZAS</div><a '.($view==='placement_pool'?'class="selected" ':'').'href="'.h(panel_url('placement_pool',$cid)).'">▦ Bolsa de plazas</a>';if(in_array($role,['admin','tutor'],true))echo '<div class="navlabel">PROSPECCIÓN</div><a '.($view==='shared_directory'?'class="selected" ':'').'href="'.h(panel_url('shared_directory',$cid)).'">▤ Directorio general</a><a '.($view==='web_prospecting'?'class="selected" ':'').'href="'.h(panel_url('web_prospecting',$cid)).'">⌕ Buscar empresas con IA</a>';if($role==='tutor'||($role==='admin'&&$view==='teacher'))echo '<div class="navlabel">PLATAFORMA OFICIAL</div><a href="https://gdcan.org/" target="_blank" rel="noopener noreferrer" title="Asignaciones oficiales, convenios y programas formativos (nueva pestaña)"><span class="navicon">↗</span>GDCAN · Gestión oficial</a>';if(in_array($role,['admin','tutor'],true))echo '<div class="navlabel">HERRAMIENTAS</div><a '.($view==='assistant'?'class="selected" ':'').'href="'.h(panel_url('assistant',$cid)).'">✧ Mi asistente de IA</a>';echo '</nav><div class="sidebottom">';$external=(string)($d['settings']['external']??'');if(in_array($role,['admin','company'],true)&&filter_var($external,FILTER_VALIDATE_URL)&&str_starts_with($external,'https://'))echo '<a class="side-external" href="'.h($external).'" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span> Conecta FP Canarias<small>Portal de empleo</small></a>';echo '<a href="index.php?v=landing">↗ Landing pública</a></div></aside>';
+ echo '<aside class="sidebar" id="main-sidebar"><a class="sidebrand" href="'.h(panel_url(match($role){'admin'=>'dashboard','company'=>'portal','business_tutor'=>'business_tutor','director','signer'=>'signatures',default=>'teacher'},$cid)).'"><span class="side-section">Menú principal</span></a><div class="side-role">'.h(match($role){'admin'=>'Administración del centro','company'=>'Portal de empresas','business_tutor'=>'Tutor empresarial','director'=>'Dirección del centro','signer'=>'Firmante autorizado',default=>'Tutor docente'}).'</div><nav aria-label="Menú principal">';if($role==='business_tutor')echo '<a '.($view==='business_tutor'?'class="selected" aria-current="page" ':'').'href="'.h(panel_url('business_tutor',$cid)).'">◈ Mi alumnado y seguimiento</a>';foreach($items as $section=>$entries){echo '<div class="navlabel">'.h($section).'</div>';foreach($entries as $key=>[$ic,$label]){$selected=$role==='admin'?(($view===$key&&$key!=='teacher')||($key==='directory'&&in_array($view,['company','import']))):(($role==='company'&&$view==='portal'||$role==='tutor'&&$view==='teacher')&&$p===$key);$url=$role==='admin'?panel_url($key,$cid):panel_url($role==='company'?'portal':'teacher',$cid,$key,$g);echo '<a '.($selected?'class="selected" aria-current="page" ':'').'href="'.h($url).'"><span class="navicon">'.h($ic).'</span>'.h($label).'</a>';}}if($role==='admin'&&$view==='teacher'){echo '<div class="navlabel">MIS GRUPOS</div>';foreach(['home'=>'Resumen docente','companies'=>'Empresas y plazas','students'=>'Alumnado de mi grupo','assignments'=>'Asignación de alumnado','planning'=>'Planificación FEOE','attendance'=>'Asistencia FEOE','agenda'=>'Seguimiento','docs'=>'Documentación','team'=>'Equipo tutorial'] as $key=>$label){$url=panel_url('teacher',$cid,$key,$g);echo '<a '.($p===$key?'class="selected" aria-current="page" ':'').'href="'.h($url).'">'.h($label).'</a>';}}echo '<div class="navlabel">AVISOS</div><a '.($view==='notifications'?'class="selected" aria-current="page" ':'').'href="'.h(panel_url('notifications',$cid)).'">Notificaciones</a>';echo '<div class="navlabel">TRAMITACIÓN</div><a '.($view==='signatures'?'class="selected" ':'').'href="'.h(panel_url('signatures',$cid)).'">▧ Portafirmas</a><a '.($view==='messages'?'class="selected" ':'').'href="'.h(msg_url('',$cid)).'">✉ Mensajes'.(($un=msg_total($d))?' <span class="message-count">'.h($un).'</span>':'').'</a>';if($role==='tutor')echo '<div class="navlabel">PLAZAS</div><a '.($view==='placement_pool'?'class="selected" ':'').'href="'.h(panel_url('placement_pool',$cid)).'">▦ Bolsa de plazas</a>';if(in_array($role,['admin','tutor'],true))echo '<div class="navlabel">PROSPECCIÓN</div><a '.($view==='shared_directory'?'class="selected" ':'').'href="'.h(panel_url('shared_directory',$cid)).'">▤ Directorio general</a><a '.($view==='web_prospecting'?'class="selected" ':'').'href="'.h(panel_url('web_prospecting',$cid)).'">⌕ Buscar empresas con IA</a>';if($role==='tutor'||($role==='admin'&&$view==='teacher'))echo '<div class="navlabel">PLATAFORMA OFICIAL</div><a href="https://gdcan.org/" target="_blank" rel="noopener noreferrer" title="Asignaciones oficiales, convenios y programas formativos (nueva pestaña)"><span class="navicon">↗</span>GDCAN · Gestión oficial</a>';if(in_array($role,['admin','tutor'],true))echo '<div class="navlabel">HERRAMIENTAS</div><a '.($view==='assistant'?'class="selected" ':'').'href="'.h(panel_url('assistant',$cid)).'">✧ Mi asistente de IA</a>';echo '</nav><div class="sidebottom">';$external=(string)($d['settings']['external']??'');if(in_array($role,['admin','company'],true)&&filter_var($external,FILTER_VALIDATE_URL)&&str_starts_with($external,'https://'))echo '<a class="side-external" href="'.h($external).'" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span> Conecta FP Canarias<small>Portal de empleo</small></a>';echo '<a href="index.php?v=landing">↗ Landing pública</a></div></aside>';
 }
 function panel_metric(string $label,$v,string $note=''):void{echo '<div class="metric card"><small>'.h($label).'</small><strong>'.h($v).'</strong><span class="muted">'.h($note).'</span></div>';}
 function panel_course_switch(array $opts,string $cid,string $view,string $p=''):void{echo '<form class="switcher" method="get"><input type="hidden" name="v" value="'.h($view).'"><input type="hidden" name="p" value="'.h($p).'"><label>Curso académico<select name="c">';foreach($opts as $k=>$label)echo '<option value="'.h($k).'"'.($k===$cid?' selected':'').'>'.h($label).'</option>';echo '</select></label><button class="secondary">Cambiar</button></form>';}
@@ -1579,6 +1579,7 @@ function fc_pattern_action(array &$d):string{
  if(!array_sum($week))fail('Indique al menos una jornada semanal');
  $new=['group'=>$gid,'start'=>$start,'end'=>$end,'week'=>$week,'reason'=>$note,'at'=>date(DATE_ATOM),'actor'=>ct_owner()];
  }
+ if($new!==null&&!empty($old['segments']))fail('Este alumno tiene varios tramos. Edite su planificación desde Planificación FEOE.',409);
  if($new===null)unset($d['feoe_calendar'][$cid]['students'][$sid]['pattern']);else $d['feoe_calendar'][$cid]['students'][$sid]['pattern']=$new;
  $d['feoe_calendar_history'][$cid][]=['action'=>'fc_pattern','group'=>$gid,'student'=>$sid,'before'=>$old,'after'=>$new,'reason'=>$note,'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];
  audit($d,'Planificación recurrente individual actualizada',$cid);flash('Planificación individual actualizada. Se conservan las excepciones y asistencias previas.');
@@ -1587,7 +1588,7 @@ function fc_pattern_action(array &$d):string{
 function fc_pattern_ui(array $d,string $cid,string $sid,bool $ed):void{
  $p=fc_pattern($d,$cid,$sid);$role=$_SESSION['role']??'';$can=$ed&&in_array($role,['admin','tutor'],true)&&$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
  echo '<details'.($p['custom']?' open':'').'><summary>'.h($p['custom']?'Planificación semanal particular':'Planificación heredada del grupo').'</summary><p>'.h(($p['start']?:'Sin inicio').' — '.($p['end']?:'Sin final')).'</p>';
- $labels=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];echo '<p>';foreach($labels as $i=>$label)echo h($label.': '.fc_h((int)($p['week'][$i+1]??0))).' · ';echo '</p>';
+ $labels=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];if(!empty($p['segments'])){foreach($p['segments'] as $s){echo '<p><strong>'.h($s['start'].' — '.$s['end']).'</strong> · ';foreach($labels as $i=>$label)echo h($label.': '.fc_h((int)($s['week'][$i+1]??0))).' · ';echo '</p>';}if($can)echo '<p><a class="button secondary" href="'.h(fc_plan_url($cid,$d['students'][$cid][$sid]['group'])).'">Editar planificación por tramos</a></p>';echo '</details>';return;}echo '<p>';foreach($labels as $i=>$label)echo h($label.': '.fc_h((int)($p['week'][$i+1]??0))).' · ';echo '</p>';
  if($can){echo '<p>La planificación particular sustituye el periodo y la semana del grupo para este alumno. Los días no lectivos y excepciones fechadas mantienen prioridad. Los registros de asistencia no se eliminan.</p>';form_start('fc_pattern',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';input('start','Inicio individual',$p['start'],'date',true);input('end','Finalización individual',$p['end'],'date',true);foreach($labels as $i=>$label)input('w'.($i+1),$label.' (minutos)',(int)($p['week'][$i+1]??0),'number',true);echo '</div>';input('reason','Motivo / acuerdo de horario','','text',true);end_form('Guardar planificación particular');
  if($p['custom']){form_start('fc_pattern',['c'=>$cid,'student'=>$sid,'remove'=>'yes']);input('reason','Motivo de restauración','','text',true);end_form('Volver a la planificación del grupo');}}
  echo '</details>';
@@ -1833,4 +1834,142 @@ function di_files_ui(array $d,string $dir,string $cid):void{
  if($page<$pages)echo '<a class="button secondary" href="'.h($base.'&filepage='.($page+1)).'">Siguiente</a> ';
  if($page===1){$o=di_file_orphans($root,$refs);echo '<h3>Posibles archivos huérfanos</h3><p>'.h($o['count']).' sin referencia conocida entre '.h($o['scanned']).' entradas examinadas. '.h($o['complete']?'Recorrido completado.':'Recorrido parcial o no disponible.').' Se excluyen lotes temporales y nombres no reconocidos.</p>';if($o['sample'])echo '<details><summary>Identificadores (hasta 50)</summary><pre class="pre">'.h(implode("\n",$o['sample'])).'</pre></details>';}
  echo '<p>Solo se muestran identificadores; no se descargan, alteran, eliminan ni restauran archivos. Los posibles huérfanos requieren revisión técnica antes de cualquier intervención.</p></section>';
+}
+
+
+/* Batch calendar planner. Preview exact server-side calendars; apply atomically against a revision. */
+function fc_plan_url(string $cid,string $gid):string{
+ return ($_SESSION['role']??'')==='admin'?'?v=calendar_planning&c='.rawurlencode($cid).'&g='.rawurlencode($gid):panel_url('teacher',$cid,'planning',$gid);
+}
+function fc_plan_students(array $d,string $cid,string $gid):array{
+ return array_filter($d['students'][$cid]??[],fn($s)=>($s['group']??'')===$gid&&trim((string)($s['name']??''))!=='');
+}
+function fc_plan_revision(array $d,string $cid,string $gid,array $ids):string{
+ $rows=[];foreach($ids as $sid)$rows[$sid]=[$d['students'][$cid][$sid]??null,$d['feoe_calendar'][$cid]['students'][$sid]??null,$d['attendance'][$cid][$sid]??null,$d['feoe_recovery'][$cid][$sid]??null];
+ return hash('sha256',json_encode([$d['courses'][$cid]['groups'][$gid]??null,$d['feoe_calendar'][$cid]['groups'][$gid]??null,$d['feoe_calendar'][$cid]['closed_days']??[],$d['feoe_calendar'][$cid]['templates'][$gid]??[],$rows],JSON_THROW_ON_ERROR));
+}
+function fc_plan_parse_duration($v):int{
+ if(!is_string($v)||!preg_match('/^([0-9]{1,2}):([0-5][0-9])$/D',$v,$m)||(int)$m[1]*60+(int)$m[2]>720)fail('Introduzca duraciones de 0:00 a 12:00 (horas:minutos).');
+ return (int)$m[1]*60+(int)$m[2];
+}
+function fc_plan_fmt(int $m):string{return sprintf('%d:%02d',intdiv($m,60),$m%60);}
+function fc_plan_segments(string $cid,$input):array{
+ if(!is_array($input)||count($input)>6)fail('Máximo seis tramos.');
+ $segments=[];foreach($input as $s){
+  if(!is_array($s)||!is_string($s['start']??null)||!is_string($s['end']??null))fail('Tramo inválido');
+  if($s['start']===''&&$s['end']==='')continue;
+  if(!fc_period_valid($cid,$s['start'],$s['end']))fail('Fechas del tramo fuera del curso o invertidas.');
+  $week=[];for($i=1;$i<=7;$i++)$week[$i]=fc_plan_parse_duration($s['w'.$i]??'');
+  if(!array_sum($week))fail('Cada tramo debe tener al menos una jornada semanal.');
+  $segments[]=['start'=>$s['start'],'end'=>$s['end'],'week'=>$week];
+ }
+ if(!$segments)fail('Introduzca al menos un tramo.');
+ usort($segments,fn($a,$b)=>strcmp($a['start'],$b['start']));
+ for($i=1;$i<count($segments);$i++)if($segments[$i]['start']<=$segments[$i-1]['end'])fail('Los tramos no pueden solaparse.');
+ return $segments;
+}
+function fc_plan_from_segments(array $segments,string $gid,string $reason):array{
+ return ['group'=>$gid,'start'=>$segments[0]['start'],'end'=>$segments[count($segments)-1]['end'],'week'=>$segments[0]['week'],'segments'=>$segments,'reason'=>$reason,'at'=>date(DATE_ATOM),'actor'=>ct_owner()];
+}
+function fc_plan_source_segments(array $plan):array{
+ return !empty($plan['segments'])?$plan['segments']:[['start'=>$plan['start'],'end'=>$plan['end'],'week'=>$plan['week']]];
+}
+function fc_plan_action(string $action,array &$d):string{
+ $cid=field('c');$gid=field('g');$role=$_SESSION['role']??'';
+ if(!in_array($role,['admin','tutor'],true)||$cid!==$d['settings']['active']||!fc_group_scope($d,$cid,$gid))fail('Planificación no autorizada',403);
+ editable($d,$cid);$back=fc_plan_url($cid,$gid);$roster=fc_plan_students($d,$cid,$gid);
+ if($action==='fc_plan_cancel'){unset($_SESSION['fc_plan_preview']);return $back;}
+ if($action==='fc_plan_apply'){
+  $p=$_SESSION['fc_plan_preview']??null;
+  if(!$p||$p['cid']!==$cid||$p['gid']!==$gid||$p['owner']!==ct_owner()||$p['expires']<time()||!hash_equals($p['token'],field('token'))||field('confirm')!=='yes')fail('Previsualización caducada o sin confirmar',409);
+  foreach($p['ids'] as $sid)if(!isset($roster[$sid])||!at_scope($d,$cid,$sid))fail('Alumno ya no autorizado',403);
+  if(!hash_equals($p['revision'],fc_plan_revision($d,$cid,$gid,$p['ids'])))fail('Los calendarios, asistencias o datos del grupo cambiaron. Vuelva a previsualizar.',409);
+  foreach($p['ids'] as $sid){
+   $before=$d['feoe_calendar'][$cid]['students'][$sid]??[];$after=$p['proposed'][$sid];
+   $d['feoe_calendar'][$cid]['students'][$sid]=$after;
+   $d['feoe_calendar_history'][$cid][]=['action'=>'fc_plan_apply','group'=>$gid,'student'=>$sid,'before'=>$before,'after'=>$after,'reason'=>$p['reason'],'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];
+  }
+  if($p['template']!=='')$d['feoe_calendar'][$cid]['templates'][$gid][uid()]=['name'=>$p['template'],'segments'=>$p['segments'],'at'=>date(DATE_ATOM),'actor'=>ct_owner()];
+  unset($_SESSION['fc_plan_preview']);audit($d,'Planificación FEOE colectiva guardada · '.count($p['ids']).' alumnos',$cid);flash('Planificación guardada para '.count($p['ids']).' alumnos. Las asistencias se conservan.');return $back;
+ }
+ if($action!=='fc_plan_preview')fail('Acción inválida',404);
+ $ids=$_POST['students']??null;
+ if(!is_array($ids)||!$ids||count($ids)>200)fail('Seleccione de 1 a 200 alumnos.');
+ foreach($ids as $sid)if(!is_string($sid)||!isset($roster[$sid])||!at_scope($d,$cid,$sid))fail('Alumno no autorizado',403);
+ $ids=array_values(array_unique($ids));sort($ids);
+ $mode=field('mode');$reason=field('reason',300);if(!$reason)fail('Indique el motivo o acuerdo.');
+ $template=field('template_name',100);$segments=[];$dates=[];$duration=0;
+ if($mode==='pattern')$segments=fc_plan_segments($cid,$_POST['segments']??null);
+ elseif($mode==='copy'){
+  $source=field('source',150);$parts=explode(':',$source,2);
+  if(count($parts)!==2)fail('Seleccione un horario de origen.');
+  if($parts[0]==='student'&&isset($roster[$parts[1]]))$segments=fc_plan_source_segments(fc_pattern($d,$cid,$parts[1]));
+  elseif($parts[0]==='template'&&isset($d['feoe_calendar'][$cid]['templates'][$gid][$parts[1]]))$segments=$d['feoe_calendar'][$cid]['templates'][$gid][$parts[1]]['segments'];
+  elseif($source==='group:base'){$g=$d['courses'][$cid]['groups'][$gid];$segments=[['start'=>$g['start']??'','end'=>$g['end']??'','week'=>$d['feoe_calendar'][$cid]['groups'][$gid]['week']??[]]];}
+  else fail('Origen no autorizado',403);
+  $raw=[];foreach($segments as $s){$r=['start'=>$s['start'],'end'=>$s['end']];for($i=1;$i<=7;$i++)$r['w'.$i]=fc_plan_fmt((int)($s['week'][$i]??0));$raw[]=$r;}$segments=fc_plan_segments($cid,$raw);
+ }elseif($mode==='days'){
+  $dates=$_POST['dates']??null;if(!is_array($dates)||!$dates||count($dates)>31)fail('Seleccione hasta 31 fechas del calendario.');
+  foreach($dates as $day)if(!is_string($day)||!fc_period_valid($cid,$day,$day))fail('Fecha fuera del curso.');
+  $dates=array_values(array_unique($dates));$duration=fc_plan_parse_duration($_POST['day_duration']??'');
+  foreach($dates as $day)if($duration>0&&isset($d['feoe_calendar'][$cid]['closed_days'][$day]))fail('Una fecha seleccionada es no lectiva.',409);
+ }elseif($mode!=='restore')fail('Operación inválida.');
+ if($template!==''&&!$segments)fail('Solo se puede guardar una plantilla de tramos.');
+ if($template!==''&&count($d['feoe_calendar'][$cid]['templates'][$gid]??[])>=50)fail('Límite de 50 plantillas por grupo.');
+ $copy=$d;$proposed=[];$summaries=[];
+ foreach($ids as $sid){
+  $old=$copy['feoe_calendar'][$cid]['students'][$sid]??[];$new=$old;
+  if($mode==='restore')unset($new['pattern']);
+  elseif($segments)$new['pattern']=fc_plan_from_segments($segments,$gid,$reason);
+  else foreach($dates as $day){
+   if(isset($d['attendance'][$cid][$sid][$day]))fail('Hay asistencia registrada en una de las fechas seleccionadas. No se modificará en bloque.',409);
+   foreach($d['feoe_recovery'][$cid][$sid]??[] as $rec)if(($rec['day']??'')===$day&&($rec['state']??'')==='Aprobada'&&fc_recovery_current($d['students'][$cid][$sid],$rec))fail('Una fecha tiene recuperación aprobada. Revísela individualmente.',409);
+   $new['days'][$day]=['minutes'=>$duration,'reason'=>$reason];
+  }
+  $copy['feoe_calendar'][$cid]['students'][$sid]=$new;$proposed[$sid]=$new;
+  $before=fc_dates($d,$cid,$sid);$after=fc_dates($copy,$cid,$sid);$changed=0;$outside=0;
+  foreach($d['attendance'][$cid][$sid]??[] as $day=>$r){if(($before[$day]??0)!==($after[$day]??0))$changed++;if(!isset($after[$day]))$outside++;}
+  $target=(int)($d['courses'][$cid]['groups'][$gid]['hours']??0)*60;$sum=array_sum($after);$def=max(0,$target-$sum);
+  $summaries[$sid]=['before'=>array_sum($before),'after'=>$sum,'days'=>count($after),'target'=>$target,'deficit'=>$def,'changed_records'=>$changed,'outside'=>$outside];
+ }
+ $_SESSION['fc_plan_preview']=['cid'=>$cid,'gid'=>$gid,'owner'=>ct_owner(),'ids'=>$ids,'revision'=>fc_plan_revision($d,$cid,$gid,$ids),'token'=>uid(),'expires'=>time()+1800,'proposed'=>$proposed,'summaries'=>$summaries,'reason'=>$reason,'template'=>$template,'segments'=>$segments];
+ return $back;
+}
+function fc_plan_admin(array $d,string $cid):void{
+ require_admin();$groups=groups(course($d,$cid));$gid=(string)($_GET['g']??array_key_first($groups));if(!isset($groups[$gid]))fail('Grupo no válido',403);
+ echo '<div class="workspace"><h1>Planificación de calendarios FEOE</h1><form method="get" class="switcher"><input type="hidden" name="v" value="calendar_planning"><input type="hidden" name="c" value="'.h($cid).'">';select_field('g','Grupo',$groups,$gid);echo '<button class="secondary">Consultar grupo</button></form>';fc_plan_ui($d,$cid,$gid);echo '</div>';
+}
+function fc_plan_ui(array $d,string $cid,string $gid):void{
+ if(!fc_group_scope($d,$cid,$gid))fail('Grupo no autorizado',403);$students=fc_plan_students($d,$cid,$gid);$g=$d['courses'][$cid]['groups'][$gid];$ed=$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
+ echo '<section class="card"><h2>Planificación de calendarios FEOE · '.h($g['name']).'</h2><p>Objetivo del grupo: '.h($g['hours']).' h. Seleccione alumnos, prepare el calendario y revise las horas exactas antes de confirmar. Los días no lectivos y excepciones prevalecen sobre los tramos semanales.</p>';
+ if(!$ed){echo '<p>Curso no vigente o cerrado: consulte los calendarios individuales.</p></section>';return;}
+ $p=$_SESSION['fc_plan_preview']??null;
+ if($p&&$p['cid']===$cid&&$p['gid']===$gid&&$p['owner']===ct_owner()&&$p['expires']>=time()){
+  echo '<div class="notice"><strong>Previsualización pendiente de confirmación</strong> · '.h($p['reason']).'</div><div class="scroll"><table><thead><tr><th>Alumno/a</th><th>Horas anteriores</th><th>Horas nuevas</th><th>Jornadas</th><th>Objetivo</th><th>Horas por planificar</th><th>Jornadas equivalentes de 6 h (orientativo)</th><th>Registros de asistencia afectados / fuera</th></tr></thead><tbody>';
+  foreach($p['summaries'] as $sid=>$s)echo '<tr><td>'.h($students[$sid]['name']??'Alumno no disponible').'</td><td>'.h(fc_h($s['before'])).'</td><td>'.h(fc_h($s['after'])).'</td><td>'.h($s['days']).'</td><td>'.h(fc_h($s['target'])).'</td><td>'.h(fc_h($s['deficit'])).'</td><td>'.h((int)ceil($s['deficit']/360)).'</td><td>'.h($s['changed_records'].' / '.$s['outside']).'</td></tr>';
+  echo '</tbody></table></div><p>Las asistencias existentes no se modifican. Revise las jornadas con registros afectados: pueden quedar fuera del nuevo calendario. El cálculo de jornadas equivalentes usa una referencia de 6 horas.</p>';
+  form_start('fc_plan_apply',['c'=>$cid,'g'=>$gid,'token'=>$p['token']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo las fechas, horas y posibles efectos sobre el seguimiento.</label>';end_form('Aplicar planificación a los alumnos seleccionados');form_start('fc_plan_cancel',['c'=>$cid,'g'=>$gid]);end_form('Descartar previsualización');
+ }
+ if(!$students){echo '<p>No hay alumnos con nombre registrado en este grupo.</p></section>';return;}
+ form_start('fc_plan_preview',['c'=>$cid,'g'=>$gid]);echo '<div class="fc-planner"><h3>1. Seleccionar alumnado</h3><button type="button" class="secondary" data-fc-select>Seleccionar / desmarcar todos</button><div class="scroll"><table><thead><tr><th>Seleccionar</th><th>Alumno/a</th><th>Empresa</th><th>Plan actual</th><th>Horas previstas</th><th>Detalle</th></tr></thead><tbody>';
+ foreach($students as $sid=>$st){$plan=fc_pattern($d,$cid,$sid);$company=$d['companies'][master_id((string)($st['company']??''))]['name']??'Sin empresa';$url=($_SESSION['role']??'')==='admin'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($gid).'&student='.rawurlencode($sid):panel_url('teacher',$cid,'students',$gid).'&sid='.rawurlencode($sid);
+  echo '<tr><td><input type="checkbox" name="students[]" value="'.h($sid).'" aria-label="Seleccionar '.h($st['name']).'"></td><td>'.h($st['name']).'</td><td>'.h($company).'</td><td>'.h($plan['custom']?'Individual':'Del grupo').'</td><td>'.h(fc_h(array_sum(fc_dates($d,$cid,$sid)))).'</td><td><a href="'.h($url).'">Calendario individual</a></td></tr>';
+ }
+ echo '</tbody></table></div><h3>2. Operación</h3>';select_field('mode','Operación',['pattern'=>'Nuevo horario semanal (uno o varios tramos)','copy'=>'Copiar horario del grupo, alumno o plantilla','days'=>'Editar fechas concretas','restore'=>'Restaurar horario común del grupo'],'pattern');
+ echo '<details open data-fc-mode="pattern"><summary>Horarios semanales por tramos</summary><p>Duración en horas:minutos (por ejemplo 6:30). Cero significa sin FEOE. Introduzca hasta seis tramos sin solapamientos; deje vacíos los restantes. Los huecos entre tramos no generan jornadas.</p>';
+ $week=$d['feoe_calendar'][$cid]['groups'][$gid]['week']??[];
+ for($j=0;$j<6;$j++){
+  echo '<details'.($j===0?' open':'').'><summary>Tramo '.($j+1).'</summary><div class="fields">';
+  input('segments['.$j.'][start]','Inicio',$j===0?($g['start']??''):'','date');input('segments['.$j.'][end]','Finalización',$j===0?($g['end']??''):'','date');
+  foreach(['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as $i=>$label)input('segments['.$j.'][w'.($i+1).']',$label.' (h:min)',fc_plan_fmt($j===0?(int)($week[$i+1]??0):0));
+  echo '</div><p data-fc-segment-total>Horas semanales: —</p></details>';
+ }
+ echo '<p data-fc-estimate></p></details><details data-fc-mode="copy"><summary>Copiar planificación o plantilla</summary><p>Se copia exclusivamente el horario recurrente y sus fechas, no las asistencias ni las excepciones del alumno de origen.</p>';
+ $sources=[''=>'Seleccione origen','group:base'=>'Horario común del grupo'];foreach($students as $sid=>$st)$sources['student:'.$sid]='Alumno/a: '.$st['name'];foreach($d['feoe_calendar'][$cid]['templates'][$gid]??[] as $id=>$t)$sources['template:'.$id]='Plantilla: '.$t['name'];select_field('source','Copiar desde',$sources);echo '</details>';
+ echo '<details data-fc-mode="days"><summary>Seleccionar jornadas en el calendario mensual</summary><p>Elija mes, marque días y aplique una duración común. 0:00 cancela las jornadas seleccionadas. No se pueden alterar en bloque fechas con asistencia registrada o recuperación aprobada.</p><div class="fields">';
+ $first=substr($cid,0,4).'-09-01';$last=substr($cid,5,4).'-08-31';$months=[];for($m=$first;$m<=$last;$m=date('Y-m-01',strtotime($m.' +1 month')))$months[substr($m,0,7)]=substr($m,0,7);
+ $initial=substr(($g['start']??'')?:$first,0,7);if(!isset($months[$initial]))$initial=array_key_first($months);
+ echo '<label>Mes<select data-fc-month>';foreach($months as $ym=>$label)echo '<option value="'.h($ym).'"'.($ym===$initial?' selected':'').'>'.h($label).'</option>';echo '</select></label>';input('day_duration','Duración común (h:min)','6:00');echo '</div>';
+ foreach($months as $ym=>$label){$day=$ym.'-01';$offset=(int)date('N',strtotime($day))-1;$n=(int)date('t',strtotime($day));echo '<div class="fc-plan-month" data-fc-month-panel="'.h($ym).'"><h4>'.h($label).'</h4><div class="fc-grid">';foreach(['L','M','X','J','V','S','D'] as $w)echo '<strong>'.h($w).'</strong>';for($i=0;$i<$offset;$i++)echo '<span></span>';for($i=1;$i<=$n;$i++){$date=$ym.'-'.str_pad((string)$i,2,'0',STR_PAD_LEFT);$closed=isset($d['feoe_calendar'][$cid]['closed_days'][$date]);echo '<label class="fc-plan-day'.($closed?' closed':'').'" title="'.h($closed?$d['feoe_calendar'][$cid]['closed_days'][$date]:$date).'"><input type="checkbox" name="dates[]" value="'.h($date).'"'.($closed?' disabled':'').' aria-label="'.h($date).'"><span>'.$i.'</span><small>'.($closed?'No lectivo':'').'</small></label>';}echo '</div></div>';}
+ echo '</details><p>Al restaurar el horario común se elimina solamente el patrón particular; las excepciones individuales y asistencias se mantienen.</p><h3>3. Revisar y guardar</h3>';input('template_name','Guardar como plantilla reutilizable (opcional, solo horarios)');input('reason','Motivo / acuerdo de planificación','','text',true);echo '<p>La previsualización calcula las horas exactas por alumno, incluyendo festivos y excepciones. Ningún cambio se guarda hasta la confirmación.</p></div>';end_form('Previsualizar planificación');echo '</section>';
 }

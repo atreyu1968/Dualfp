@@ -274,6 +274,10 @@ function fc_minutes(array $d,string $cid,string $sid,string $day):int{
  $individual=$d['feoe_calendar'][$cid]['students'][$sid]??[];
  if(isset($individual['days'][$day]))return (int)$individual['days'][$day]['minutes'];
  if(empty($plan['start'])||empty($plan['end'])||$day<$plan['start']||$day>$plan['end'])return 0;
+ if(!empty($plan['segments'])){
+  foreach($plan['segments'] as $s)if($day>=$s['start']&&$day<=$s['end'])return (int)($s['week'][(int)date('N',strtotime($day))]??0);
+  return 0;
+ }
  return (int)($plan['week'][(int)date('N',strtotime($day))]??0);
 }
 function fc_dates(array $d,string $cid,string $sid):array{
@@ -306,7 +310,7 @@ function fc_pattern(array $d,string $cid,string $sid):array{
  $st=$d['students'][$cid][$sid]??[];$gid=$st['group']??'';$g=$d['courses'][$cid]['groups'][$gid]??[];
  $p=$d['feoe_calendar'][$cid]['students'][$sid]['pattern']??[];
  $custom=!empty($p)&&($p['group']??'')===$gid;
- return ['start'=>$custom&&isset($p['start'])?$p['start']:($g['start']??''),'end'=>$custom&&isset($p['end'])?$p['end']:($g['end']??''),'week'=>$custom&&isset($p['week'])?$p['week']:($d['feoe_calendar'][$cid]['groups'][$gid]['week']??[]),'custom'=>$custom];
+ return ['start'=>$custom&&isset($p['start'])?$p['start']:($g['start']??''),'end'=>$custom&&isset($p['end'])?$p['end']:($g['end']??''),'week'=>$custom&&isset($p['week'])?$p['week']:($d['feoe_calendar'][$cid]['groups'][$gid]['week']??[]),'custom'=>$custom,'segments'=>$custom?($p['segments']??[]):[]];
 }
 function fc_period_valid(string $cid,string $start,string $end):bool{
  if(!preg_match('/^(20[0-9]{2})-(20[0-9]{2})$/D',$cid,$m)||(int)$m[2]!==((int)$m[1]+1))return false;

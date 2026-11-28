@@ -237,3 +237,8 @@ $x['output'][0]['action']['sources']=[];$x['output'][1]['content'][0]['annotatio
 $parsed=aw_parse($x,5);rc_check(count($parsed['rows']??[])===1&&$parsed['diagnostic']['citations']===1,'Prospeccion conserva compatibilidad con citas en respuesta');
 $x['output'][0]['status']='failed';rc_check(isset(aw_parse($x,5)['error']),'No admite citas sin busqueda completada');
 $x['output'][0]['status']='completed';$x['output'][1]['content'][0]['annotations']=[];rc_check(isset(aw_parse($x,5)['error']),'No admite busqueda sin referencias');
+
+$cal=$d;$cal['feoe_calendar'][$c]['students']['A01']['pattern']=['group'=>$g,'start'=>'2027-01-11','end'=>'2027-01-29','week'=>[1=>360],'segments'=>[['start'=>'2027-01-11','end'=>'2027-01-15','week'=>[1=>360,3=>360,5=>360]],['start'=>'2027-01-25','end'=>'2027-01-29','week'=>[2=>240,4=>240]]]];
+$cal['feoe_calendar'][$c]['closed_days']['2027-01-13']='No lectivo ficticio';$cal['feoe_calendar'][$c]['students']['A01']['days']['2027-01-19']=['minutes'=>90,'reason'=>'Excepción ficticia'];
+rc_check(fc_minutes($cal,$c,'A01','2027-01-11')===360&&fc_minutes($cal,$c,'A01','2027-01-13')===0&&fc_minutes($cal,$c,'A01','2027-01-18')===0&&fc_minutes($cal,$c,'A01','2027-01-26')===240,'Tramos independientes, festivos y huecos');
+rc_check(fc_minutes($cal,$c,'A01','2027-01-19')===90&&array_sum(fc_dates($cal,$c,'A01'))===1290,'Excepciones y cálculo exacto de tramos');

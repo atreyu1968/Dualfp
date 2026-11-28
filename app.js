@@ -176,3 +176,16 @@ for(const form of document.querySelectorAll('form')){
   finally{clearInterval(timer);if(!navigating){busy=false;submit.disabled=false;submit.textContent=original;bar.hidden=true;panel.classList.add('ai-wait-error');}}
  });
 }
+
+
+/* Calendar planner: progressive enhancement, server preview is authoritative. */
+for(const root of document.querySelectorAll('.fc-planner')){
+ const form=root.closest('form'),mode=form.querySelector('[name="mode"]'),month=root.querySelector('[data-fc-month]');
+ const updateMode=()=>{for(const panel of root.querySelectorAll('[data-fc-mode]')){panel.hidden=panel.dataset.fcMode!==mode.value;if(!panel.hidden)panel.open=true;}};
+ const updateMonth=()=>{for(const panel of root.querySelectorAll('[data-fc-month-panel]'))panel.hidden=panel.dataset.fcMonthPanel!==month.value;};
+ const duration=v=>{const m=/^(\d{1,2}):([0-5]\d)$/.exec(v);return m?Math.min(720,Number(m[1])*60+Number(m[2])):0;};
+ const fmt=m=>Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';
+ const updateHours=()=>{let sum=0;for(let j=0;j<6;j++){let n=0;for(let k=1;k<=7;k++)n+=duration(form.elements.namedItem('segments['+j+'][w'+k+']').value);root.querySelectorAll('[data-fc-segment-total]')[j].textContent='Horas semanales: '+fmt(n);const start=form.elements.namedItem('segments['+j+'][start]').value,end=form.elements.namedItem('segments['+j+'][end]').value;if(!start||!end||start>end)continue;const d=new Date(start+'T12:00:00Z'),last=new Date(end+'T12:00:00Z');for(let i=0;i<366&&d<=last;i++,d.setUTCDate(d.getUTCDate()+1)){const iso=d.toISOString().slice(0,10),k=d.getUTCDay()||7;if(!root.querySelector('input[name="dates[]"][value="'+iso+'"]:disabled'))sum+=duration(form.elements.namedItem('segments['+j+'][w'+k+']').value);}}root.querySelector('[data-fc-estimate]').textContent='Estimación del patrón sin excepciones individuales: '+fmt(sum)+'. La revisión del servidor calcula las horas definitivas.';};
+ root.querySelector('[data-fc-select]').addEventListener('click',()=>{const list=[...root.querySelectorAll('input[name="students[]"]')],all=list.every(x=>x.checked);for(const x of list)x.checked=!all;});
+ mode.addEventListener('change',updateMode);month.addEventListener('change',updateMonth);root.addEventListener('input',e=>{if(e.target.name?.startsWith('segments['))updateHours();});updateMode();updateMonth();updateHours();
+}

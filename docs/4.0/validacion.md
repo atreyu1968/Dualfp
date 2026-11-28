@@ -47,3 +47,6 @@ La revisión 2e916b53912bd23132e8c3c03c3775adab8d057f superó PHP y HTTP; Chromi
 
 ## Corrección de HTTP 404 en prospección y verificación web
 La propiedad DOM form.action quedaba ocultada por el campo oculto name=action del formulario, lo que podía enviar el POST a una ruta inválida y provocar HTTP 404 inmediato. Se usa getAttribute('action') y la URL del documento, restringiendo el destino al mismo origen. Se cambia la versión de app.js para invalidar caché. La prueba Chromium intercepta toda petición de prospección, comprueba la URL exacta y verifica tanto un error simulado como el retorno 303 sin repetir POST. No se utiliza una clave real. Pendiente CI y prueba real en Ubuntu.
+
+## Planificador colectivo FEOE
+Se añade previsualización server-side con revisión de datos, confirmación atómica, hasta seis tramos, plantillas por grupo, copia de patrón, excepciones de fechas y restauración del patrón común. El cálculo central de jornadas reconoce los tramos; conserva prioridad de cierres y excepciones. Pruebas PHP de cálculo y HTTP de permiso, no mutación previa, persistencia, asistencia conservada y revisión obsoleta. Pendiente CI y validación real de interfaz.

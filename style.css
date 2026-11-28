@@ -228,3 +228,5 @@ tr.needs-reactivation>td{background:#dbeafe!important;color:#1e40af}tr.needs-rea
 .ai-wait progress{display:block;width:100%;height:12px;accent-color:#087d70}
 .ai-wait [data-ai-elapsed]{font-variant-numeric:tabular-nums;font-weight:650}
 .ai-wait-error{background:#fff4e5;border-color:#e7bf85;color:#714915}
+
+.fc-planner [hidden]{display:none!important}.fc-planner details{margin:12px 0}.fc-planner .fc-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.fc-plan-day{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;padding:4px;border:1px solid #d5e0e1;border-radius:6px;cursor:pointer;text-align:center}.fc-plan-day input{width:auto;margin:0}.fc-plan-day:has(input:checked){background:#d7ede5;border-color:#087d70}.fc-plan-day.closed{background:#eee;color:#666;cursor:not-allowed}.fc-plan-day small{font-size:10px}.fc-planner [data-fc-estimate]{font-weight:600}

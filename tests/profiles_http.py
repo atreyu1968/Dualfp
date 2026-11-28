@@ -216,6 +216,35 @@ with tempfile.TemporaryDirectory() as td:
    txt=pool(a,g='g2');check('FICTICIA OFERTA PENDIENTE' not in txt and 'FICTICIA ASIGNACION SIN CONFIRMAR' not in txt,'filtro de grupo no mezcla plazas')
    check(get(teacher,'placement_pool',c=c,g='g2').status_code==403,'docente no accede a bolsa de otro grupo')
    check('ZERO' in db()['companies'] and 'ZERO' in db()['links'][c],'filtrado no elimina empresas ni vínculos históricos')
+   # Planner: preview, permissions, two segments, closures, existing attendance and stale revisions.
+   d=db();d['students'][c]['A03']['company']='';(data/'data.json').write_text(json.dumps(d))
+   plan=get(a,'calendar_planning',c=c,g=g)
+   check(plan.status_code==200 and 'Previsualizar planificación' in plan.text,'planificador administrador')
+   check(get(teacher,'teacher',c=c,g=g,p='planning').status_code==200,'planificador docente')
+   fields={'c':c,'g':g,'mode':'pattern','reason':'Acuerdo de prueba','template_name':'Plantilla ficticia','students[]':['A01','A03']}
+   for i,(start,end) in enumerate([('2027-01-11','2027-01-15'),('2027-01-25','2027-01-29')]):
+    fields[f'segments[{i}][start]']=start;fields[f'segments[{i}][end]']=end
+    for k in range(1,8):fields[f'segments[{i}][w{k}]']='6:00' if k in [1,3,5] else '0:00'
+   bad=dict(fields);bad['students[]']=['A02'];post(teacher,'fc_plan_preview',expect=403,**bad)
+   before=db()['feoe_calendar'][c]['students']
+   preview=post(a,'fc_plan_preview',**fields)
+   check(db()['feoe_calendar'][c]['students']==before,'previsualización no guarda calendario')
+   def planner_token(page):
+    return BeautifulSoup(page.text,'html.parser').select_one('form:has(input[name=action][value=fc_plan_apply]) input[name=token]')['value']
+   token=planner_token(preview)
+   post(a,'fc_plan_apply',c=c,g=g,token=token,confirm='yes')
+   d=db();p=d['feoe_calendar'][c]['students']['A01']['pattern']
+   check(len(p['segments'])==2 and d['feoe_calendar'][c]['students']['A03']['pattern']['segments']==p['segments'],'planificación colectiva por tramos')
+   check(d['attendance'][c]['A01'][day]['minutes']==360,'asistencia anterior intacta')
+   check(any(t['name']=='Plantilla ficticia' for t in d['feoe_calendar'][c]['templates'][g].values()),'plantilla reusable guardada')
+   before=db()['feoe_calendar'][c]['students']
+   preview=post(a,'fc_plan_preview',c=c,g=g,mode='days',reason='Excepción ficticia',day_duration='3:30',**{'students[]':'A03','dates[]':'2027-01-12'})
+   token=planner_token(preview);post(a,'fc_plan_apply',c=c,g=g,token=token,confirm='yes')
+   check(db()['feoe_calendar'][c]['students']['A03']['days']['2027-01-12']['minutes']==210,'excepción fechada guardada')
+   preview=post(a,'fc_plan_preview',c=c,g=g,mode='restore',reason='Volver al grupo',**{'students[]':'A03'})
+   token=planner_token(preview);d=db();d['feoe_calendar'][c]['students']['A03']['days']['2027-01-12']['minutes']=120;(data/'data.json').write_text(json.dumps(d))
+   post(a,'fc_plan_apply',expect=409,c=c,g=g,token=token,confirm='yes')
+   check(db()['feoe_calendar'][c]['students']['A03']['pattern']['segments']==p['segments'],'revisión obsoleta no modifica patrón')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))

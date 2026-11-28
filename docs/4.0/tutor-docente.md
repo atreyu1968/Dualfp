@@ -23,3 +23,6 @@ La aplicación no evalúa académicamente al alumnado. Realice evaluación y tr�
 
 ## Incidencias habituales
 Sin plazas: confirme el acuerdo o revise la bolsa, no fuerce una asignación. Centro o tutor inválido: compruebe la ficha empresarial. Conflicto de edición: recargue antes de guardar. Grupo ausente: solicite al administrador revisar permisos. Curso cerrado: solo consulta. No envíe capturas que incluyan datos personales a canales no autorizados.
+
+## Planificación FEOE
+Desde el menú Planificación FEOE, seleccione el grupo y los alumnos. Puede preparar hasta seis tramos semanales sin solapamientos con duraciones h:mm, copiar horario común, de otro alumno o una plantilla del grupo, o seleccionar fechas en el calendario mensual y asignar una duración común (0:00 cancela). La copia no incluye asistencias ni excepciones. Previsualice las horas exactas por alumno, déficit, jornadas y registros afectados; confirme para guardar. Las asistencias se conservan; no se modifican en bloque fechas con asistencia o recuperación aprobada. La planificación del grupo se puede restaurar sin borrar excepciones. Solo curso vigente y grupos autorizados. Las jornadas equivalentes de 6 h son orientativas.
