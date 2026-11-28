@@ -119,3 +119,9 @@ rc_check(count($parsed['days'])===3&&isset($parsed['days']['2026-12-26'])&&!isse
 rc_check($parsed['ignored']===1&&!isset($parsed['days']['2027-01-08']),'ICS ignora evento con horario');
 try{fc_parse_ics(str_replace('SUMMARY:Vacaciones',"SUMMARY:Vacaciones\r\nRRULE:FREQ=YEARLY",$ics),$c);rc_check(false,'Rechaza recurrencia');}catch(InvalidArgumentException $ex){rc_check(true,'Rechaza recurrencia');}
 try{fc_parse_ics(str_replace('20261224','20261232',$ics),$c);rc_check(false,'Rechaza fecha ICS imposible');}catch(InvalidArgumentException $ex){rc_check(true,'Rechaza fecha ICS imposible');}
+
+$_SESSION=['role'=>'admin'];$d['annual_responses'][$c][$e]=['state'=>'Revisada','interest'=>'yes','capacity'=>6,'preferences'=>['g1'=>3],'alternative'=>'yes'];
+unset($d['placement_capacity'][$c][$e]);$ci=ar_capacity_info($d,$c,$e);rc_check($ci['declared']===6&&$ci['agreed']===null&&$ci['available']===null,'Declaracion anual no equivale a pacto');
+$d['placement_capacity'][$c][$e]=['total'=>6];$ci=ar_capacity_info($d,$c,$e);rc_check($ci['available']===max(0,6-bp_total($d,$c,$e)),'Capacidad pactada descuenta confirmadas');
+$d['agreements'][$e]=['test'=>['verified'=>true,'start'=>'2026-09-01','end'=>'2027-06-30']];$cov=ar_group_coverage($d,$c,$e);rc_check($cov['g1']['covered'],'Convenio cubre periodo completo de grupo');
+$d['agreements'][$e]['test']['end']='2027-01-05';$cov=ar_group_coverage($d,$c,$e);rc_check(!$cov['g1']['covered'],'Convenio vence durante periodo');
