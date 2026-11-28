@@ -1034,7 +1034,7 @@ function mg_ui(array $d,string $cid):void{
 
 /* Atomic group placement editor. No academic assessment or official submission. */
 function ga_assign_revision(array $d,string $cid,string $gid):string{
- $rows=[];foreach($d['students'][$cid]??[] as $sid=>$s)if(($s['group']??'')===$gid)$rows[$sid]=[$s['company']??'',$s['site']??'',$s['tutor']??''];
+ $rows=[];foreach($d['students'][$cid]??[] as $sid=>$s)if(($s['group']??'')===$gid)$rows[$sid]=[$s['company']??'',$s['site']??'',$s['tutor']??'',ga_mobility($s)];
  return hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR));
 }
 function ga_assign_action(array &$d,string $cid):string{
@@ -1047,7 +1047,7 @@ function ga_assign_action(array &$d,string $cid):string{
   foreach(['company','site','tutor'] as $k)if(!isset($r[$k])||!is_string($r[$k]))fail('Asignación inválida');
   $old=(string)($s['company']??'');$lid=$r['company'];$site=$lid!==''?$r['site']:'';$tid=$lid!==''?$r['tutor']:'';
   if([$old,$s['site']??'',$s['tutor']??'']===[$lid,$site,$tid])continue;
-  if($lid!==''){$l=$d['links'][$cid][$lid]??null;if(!$l||$l['group']!==$gid||!company_active($d,$lid)||(int)$l['confirmed']<=0)fail('Empresa sin plazas confirmadas para este grupo',409);$e=company($d,$lid);if(($site!==''&&!isset($e['sites'][$site]))||($tid!==''&&!isset($e['tutors'][$tid])))fail('Centro de trabajo o tutor empresarial no válido');}
+  if($lid!==''){$l=$d['links'][$cid][$lid]??null;if(!$l||$l['group']!==$gid||!company_active($d,$lid)||(int)$l['confirmed']<=0)fail('Empresa sin plazas confirmadas para este grupo',409);$e=company($d,$lid);if(($site!==''&&!isset($e['sites'][$site]))||($tid!==''&&!isset($e['tutors'][$tid])))fail('Centro de trabajo o tutor empresarial no válido');if(($old!==$lid||($s['site']??'')!==$site)&&!ga_mobility_allowed($s,$e,$site))fail('La asignación incumple la restricción de municipio registrada para el alumno',409);}
   if($old!==$lid){if($old!=='')$counts[$old]=($counts[$old]??0)-1;if($lid!=='')$counts[$lid]=($counts[$lid]??0)+1;}
   $changes[$sid]=['company'=>$lid,'site'=>$site,'tutor'=>$tid];
  }
@@ -1063,8 +1063,8 @@ function ga_assign_panel(array $d,string $cid,string $gid,bool $ed):void{
  echo '<div class="actions"><a class="button secondary" href="'.h(panel_url('group_assign_export',$cid,'',$gid)).'">Exportar asignaciones guardadas (CSV / Excel)</a></div>';
  if($ed){form_start('group_assign',['c'=>$cid,'group'=>$gid,'revision'=>ga_assign_revision($d,$cid,$gid)]);echo '<div class="fields"><label>Empresa para selección múltiple<select id="ga-bulk-company"><option value="">Sin asignar / liberar plazas</option>';foreach($data as $lid=>$r)echo '<option value="'.h($lid).'">'.h($r['name']).'</option>';echo '</select></label><label>Centro de trabajo<select id="ga-bulk-site"><option value="">Sin indicar</option></select></label><label>Tutor empresarial<select id="ga-bulk-tutor"><option value="">Sin indicar</option></select></label></div><div class="actions"><button type="button" class="secondary" id="ga-select-visible">Seleccionar visibles</button><button type="button" class="secondary" id="ga-clear">Limpiar selección</button><button type="button" id="ga-bulk-apply">Aplicar a seleccionados</button><span id="ga-selected" role="status"></span></div><p>Los cambios masivos son una propuesta local hasta pulsar Guardar todas las asignaciones.</p><details class="card"><summary>Asistente de asignación por localidad</summary><p>Propone plazas libres para alumnos pendientes, priorizando coincidencias de municipio y localidad. No calcula rutas ni tiempos de viaje. No modifica asignaciones ya efectuadas.</p><label class="check"><input type="checkbox" id="ga-suggest-fallback"> Incluir otras plazas disponibles cuando no haya coincidencia de municipio (revisión manual)</label><div class="actions"><button type="button" class="secondary" id="ga-suggest">Generar propuesta</button><button type="button" id="ga-suggest-apply" disabled>Trasladar propuesta al listado</button></div><div id="ga-suggestion-result" role="status"></div></details>';}
  echo '<div id="ga-editor" data-companies="'.h(json_encode((object)$data,JSON_THROW_ON_ERROR)).'" class="scroll"><table><thead><tr>'.($ed?'<th>Selección</th>':'').'<th>Alumno/a</th><th>Residencia</th><th>Empresa</th><th>Centro de trabajo</th><th>Tutor empresarial</th></tr></thead><tbody>';
- foreach($students as $sid=>$s){$old=(string)($s['company']??'');$opts=[''=>'Sin asignar'];foreach($data as $lid=>$r)$opts[$lid]=$r['name'];if($old!==''&&!isset($opts[$old]))$opts[$old]='Asignación anterior · '.($d['companies'][master_id($old)]['name']??$old);$site=[''=>'Sin indicar']+($data[$old]['sites']??[]);$tutors=[''=>'Sin indicar']+($data[$old]['tutors']??[]);if(!empty($s['site'])&&!isset($site[$s['site']]))$site[$s['site']]='Centro anterior';if(!empty($s['tutor'])&&!isset($tutors[$s['tutor']]))$tutors[$s['tutor']]='Tutor anterior';echo '<tr data-ga-original="'.h($old).'" data-ga-municipality="'.h(ga_student_municipality($s)).'" data-ga-locality="'.h(location_norm((string)($s['locality']??''))).'">'.($ed?'<td><input type="checkbox" data-ga-pick aria-label="Seleccionar '.h(($s['name']??'')?:$sid).'"></td>':'').'<td>'.h(($s['name']??'')?:$sid).'</td><td>'.h($s['zone']??'').'</td>';if($ed){foreach(['company'=>[$opts,$old],'site'=>[$site,$s['site']??''],'tutor'=>[$tutors,$s['tutor']??'']] as $k=>[$options,$value]){echo '<td><select aria-label="'.h($k.' '.$sid).'" data-ga-field="'.h($k).'" name="assign['.h($sid).']['.h($k).']">';foreach($options as $id=>$name)echo '<option value="'.h($id).'"'.((string)$id===(string)$value?' selected':'').'>'.h($name).'</option>';echo '</select></td>';}}else echo '<td>'.h($opts[$old]??'Sin asignar').'</td><td>'.h($site[$s['site']??'']??'').'</td><td>'.h($tutors[$s['tutor']??'']??'').'</td>';echo '</tr>';}
- echo '</tbody></table></div>';if($ed){echo '<p id="ga-warning" role="status"></p><label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo las asignaciones seleccionadas.</label>';end_form('Guardar todas las asignaciones');}echo '</section>';ga_assign_history($d,$cid,$gid,$students);
+ foreach($students as $sid=>$s){$old=(string)($s['company']??'');$opts=[''=>'Sin asignar'];foreach($data as $lid=>$r)$opts[$lid]=$r['name'];if($old!==''&&!isset($opts[$old]))$opts[$old]='Asignación anterior · '.($d['companies'][master_id($old)]['name']??$old);$site=[''=>'Sin indicar']+($data[$old]['sites']??[]);$tutors=[''=>'Sin indicar']+($data[$old]['tutors']??[]);if(!empty($s['site'])&&!isset($site[$s['site']]))$site[$s['site']]='Centro anterior';if(!empty($s['tutor'])&&!isset($tutors[$s['tutor']]))$tutors[$s['tutor']]='Tutor anterior';echo '<tr data-ga-original="'.h($old).'" data-ga-municipality="'.h(ga_student_municipality($s)).'" data-ga-locality="'.h(location_norm((string)($s['locality']??''))).'" data-ga-mobility="'.h(json_encode(ga_mobility($s),JSON_THROW_ON_ERROR)).'">'.($ed?'<td><input type="checkbox" data-ga-pick aria-label="Seleccionar '.h(($s['name']??'')?:$sid).'"></td>':'').'<td>'.h(($s['name']??'')?:$sid).'</td><td>'.h($s['zone']??'').'</td>';if($ed){foreach(['company'=>[$opts,$old],'site'=>[$site,$s['site']??''],'tutor'=>[$tutors,$s['tutor']??'']] as $k=>[$options,$value]){echo '<td><select aria-label="'.h($k.' '.$sid).'" data-ga-field="'.h($k).'" name="assign['.h($sid).']['.h($k).']">';foreach($options as $id=>$name)echo '<option value="'.h($id).'"'.((string)$id===(string)$value?' selected':'').'>'.h($name).'</option>';echo '</select></td>';}}else echo '<td>'.h($opts[$old]??'Sin asignar').'</td><td>'.h($site[$s['site']??'']??'').'</td><td>'.h($tutors[$s['tutor']??'']??'').'</td>';echo '</tr>';}
+ echo '</tbody></table></div>';if($ed){echo '<p id="ga-warning" role="status"></p><label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo las asignaciones seleccionadas.</label>';end_form('Guardar todas las asignaciones');}echo '</section>';ga_mobility_panel($d,$cid,$gid,$students,$ed);ga_assign_history($d,$cid,$gid,$students);
 }
 
 function ga_assign_description(array $d,array $r):array{
@@ -1087,4 +1087,37 @@ function ga_company_locations(array $e):array{
  $out=[];foreach($e['sites']??[] as $id=>$s){$m=site_municipality($s,'');$out[]=['site'=>(string)$id,'municipality'=>location_norm($m),'locality'=>location_norm((string)($s['locality']??''))];}
  if(!$out)$out[]=['site'=>'','municipality'=>location_norm(site_municipality(['detail'=>$e['address']??''],$e['zone']??'')),'locality'=>location_norm((string)($e['locality']??''))];
  return $out;
+}
+
+
+/* Logistics only. No sensitive reasons are collected. */
+function ga_mobility(array $s):array{
+ $r=$s['feoe_mobility']??[];return ['transport'=>(string)($r['transport']??''),'preferred'=>(string)($r['preferred']??''),'restriction'=>(string)($r['restriction']??'none')];
+}
+function ga_mobility_allowed(array $s,array $e,string $site):bool{
+ $r=ga_mobility($s);if($r['restriction']!=='municipality')return true;
+ $target=$r['preferred']!==''?location_norm($r['preferred']):ga_student_municipality($s);if($target==='')return false;
+ foreach(ga_company_locations($e) as $loc)if($loc['site']===$site&&$loc['municipality']===$target)return true;
+ return false;
+}
+function ga_mobility_action(array &$d,string $cid):string{
+ $gid=field('group');tutor_scope($d,$cid,$gid);editable($d,$cid);if($cid!==$d['settings']['active']||field('confirm')!=='yes')fail('Confirme los cambios en el curso vigente',403);
+ if(!hash_equals(ga_assign_revision($d,$cid,$gid),field('revision')))fail('Datos modificados por otro docente; recargue el listado',409);
+ $rows=$_POST['mobility']??null;if(!is_array($rows)||count($rows)>1000)fail('Listado inválido');$changes=[];
+ foreach($rows as $sid=>$r){$s=$d['students'][$cid][$sid]??null;if(!$s||$s['group']!==$gid||!is_array($r))fail('Alumno no autorizado',403);
+ foreach(['transport','preferred','restriction'] as $k)if(!isset($r[$k])||!is_string($r[$k]))fail('Preferencia inválida');
+ if(!in_array($r['transport'],['','public','private','mixed','walking'],true)||!in_array($r['restriction'],['none','municipality'],true)||($r['preferred']!==''&&!in_array($r['preferred'],location_municipalities(),true)))fail('Preferencia inválida');
+ $next=['transport'=>$r['transport'],'preferred'=>$r['preferred'],'restriction'=>$r['restriction']];if($next['restriction']==='municipality'&&$next['preferred']===''&&ga_student_municipality($s)==='')fail('Indique municipio preferido para aplicar una restricción');
+ if($next!==ga_mobility($s))$changes[$sid]=$next;}
+ foreach($changes as $sid=>$r){$d['students'][$cid][$sid]['feoe_mobility']=$r;audit($d,'Preferencias logísticas FEOE actualizadas',$cid);}
+ flash(count($changes).' preferencias de movilidad actualizadas. Las asignaciones existentes se conservan.');return panel_url('teacher',$cid,'assignments',$gid);
+}
+function ga_mobility_panel(array $d,string $cid,string $gid,array $students,bool $ed):void{
+ tutor_scope($d,$cid,$gid);$transport=[''=>'Sin indicar','public'=>'Transporte público','private'=>'Transporte privado','mixed'=>'Combinado','walking'=>'A pie'];$municipalities=[''=>'Municipio de residencia / sin preferencia']+array_combine(location_municipalities(),location_municipalities());$restriction=['none'=>'Preferencia flexible','municipality'=>'Solo municipio indicado'];
+ echo '<section class="card"><details><summary>Preferencias de movilidad del alumnado</summary><p>El municipio preferido orienta las propuestas; la restricción exclusiva impide nuevas asignaciones fuera del municipio. El transporte es informativo: no se comprueban horarios ni rutas. Guarde las asignaciones pendientes antes de editar preferencias.</p>';
+ if($ed)form_start('group_mobility',['c'=>$cid,'group'=>$gid,'revision'=>ga_assign_revision($d,$cid,$gid)]);
+ echo '<div class="scroll"><table><thead><tr><th>Alumno/a</th><th>Transporte</th><th>Municipio preferido</th><th>Restricción</th><th>Asignación actual</th></tr></thead><tbody>';
+ foreach($students as $sid=>$s){$r=ga_mobility($s);echo '<tr><td>'.h(($s['name']??'')?:$sid).'</td>';foreach(['transport'=>$transport,'preferred'=>$municipalities,'restriction'=>$restriction] as $k=>$opts){echo '<td>';if($ed){echo '<select aria-label="'.h($k.' '.$sid).'" name="mobility['.h($sid).']['.h($k).']">';foreach($opts as $id=>$label)echo '<option value="'.h($id).'"'.($id===$r[$k]?' selected':'').'>'.h($label).'</option>';echo '</select>';}else echo h($opts[$r[$k]]??'Sin indicar');echo '</td>';}
+ $lid=(string)($s['company']??'');$e=$d['companies'][master_id($lid)]??[];$warn=$lid!==''&&!ga_mobility_allowed($s,$e,(string)($s['site']??''));echo '<td>'.h($lid===''?'Pendiente':($warn?'Revisar: fuera de restricción o ubicación sin verificar':'Asignado')).'</td></tr>';}
+ echo '</tbody></table></div>';if($ed){echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo las preferencias registradas.</label>';end_form('Guardar preferencias de movilidad');}echo '</details></section>';
 }
