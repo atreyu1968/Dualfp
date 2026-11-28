@@ -176,3 +176,9 @@ $_SESSION=['role'=>'admin'];
 rc_check(tech_revision(str_repeat('a',40)."\n")===str_repeat('a',40),'Revision instalada valida');
 rc_check(tech_revision('invalid revision')===''&&tech_revision(str_repeat('a',41))==='','Revision instalada rechaza marcadores invalidos');
 $future=fc_consolidated_rows($d,$c,'A01','2026-11-28');$byFuture=array_column(array_slice($future,1),null,0);rc_check($byFuture['2027-01-08'][9]===0,'Expediente no computa jornadas futuras');
+
+$remote=str_repeat('b',40);$parsed=tech_update_parse(json_encode(['sha'=>$remote,'commit'=>['message'=>'Test','committer'=>['date'=>'2026-11-28T00:00:00Z']]]));
+rc_check($parsed['sha']===$remote&&$parsed['message']==='Test','Consulta GitHub analiza revision valida');
+rc_check(tech_update_parse('{"sha":"invalid"}')===[]&&tech_update_parse('not json')===[],'Consulta GitHub rechaza respuestas invalidas');
+rc_check(tech_update_state($remote,$remote)==='Coincide con main','Revision instalada coincide');
+rc_check(tech_update_state(str_repeat('a',40),$remote)==='Revisión diferente de main; revisar antes de actualizar','Revision distinta no implica version posterior');

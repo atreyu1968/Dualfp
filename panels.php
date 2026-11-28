@@ -1655,3 +1655,36 @@ function tech_ui(array $d,array $cfg):void{
  foreach(['Sistema operativo'=>$s['os'],'Interfaz PHP'=>$s['sapi'],'Revisión completa'=>$s['revision']?:'No disponible (instalación sin marcador legible)','Espacio total'=>$s['total']===null?'No disponible':number_format($s['total']/1073741824,2,',','.').' GiB'] as $k=>$v)echo '<tr><th>'.h($k).'</th><td>'.h($v).'</td></tr>';
  foreach($s['extensions'] as $x=>$ok)echo '<tr><th>'.h('Extensión '.$x).'</th><td>'.h($ok?'Disponible':'No disponible').'</td></tr>';echo '</tbody></table><p><a href="https://github.com/atreyu1968/Dualfp/commits/main" target="_blank" rel="noopener noreferrer">Consultar revisiones publicadas en GitHub</a></p><p>El espacio libre se refiere al volumen de datos. No acredita la integridad de copias ni el estado de systemd. La actualización y restauración requieren herramientas de mantenimiento autorizadas.</p></section>';
 }
+
+/* Manual, rate-limited public GitHub query. No local configuration is transmitted. */
+function tech_update_parse(string $body):array{
+ $r=json_decode($body,true);if(!is_array($r)||!is_string($r['sha']??null)||!($sha=tech_revision($r['sha'])))return [];
+ $c=$r['commit']??[];$msg=$c['message']??'';$date=$c['committer']['date']??'';
+ return ['sha'=>$sha,'message'=>is_string($msg)?mb_substr($msg,0,2000):'','date'=>is_string($date)?mb_substr($date,0,40):''];
+}
+function tech_update_state(string $installed,string $remote):string{
+ if(!tech_revision($remote))return 'Sin revisión remota verificada';
+ if(!tech_revision($installed))return 'Instalación sin revisión identificada';
+ return $installed===$remote?'Coincide con main':'Revisión diferente de main; revisar antes de actualizar';
+}
+function tech_update_check(array &$d,string $cid):string{
+ require_admin();course($d,$cid);
+ $old=$d['system_update_check']??[];if(time()-(int)($old['checked']??0)<300){flash('Consulta reciente. Puede repetirla transcurridos cinco minutos.');return '?v=integrity&c='.rawurlencode($cid);}
+ $result=['checked'=>time(),'state'=>'No disponible'];
+ if(function_exists('curl_init')){
+ $body='';$ch=curl_init('https://api.github.com/repos/atreyu1968/Dualfp/commits/main');
+ curl_setopt_array($ch,[CURLOPT_HTTPHEADER=>['Accept: application/vnd.github+json','User-Agent: DualFP-Conecta-UpdateCheck'],CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>6,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>262144)return 0;$body.=$chunk;return strlen($chunk);}]);
+ $ok=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);
+ $parsed=$ok&&$status===200?tech_update_parse($body):[];
+ if($parsed)$result=array_merge($result,$parsed,['state'=>'Consultada']);else $result['state']=$status===403||$status===429?'Límite de GitHub o acceso denegado':'Consulta no completada';
+ }else $result['state']='Extensión cURL no disponible';
+ $d['system_update_check']=$result;audit($d,'Consulta de revisión pública GitHub',$cid);flash($result['state']);return '?v=integrity&c='.rawurlencode($cid);
+}
+function tech_update_ui(array $d,array $s,string $cid):void{
+ require_admin();$r=$d['system_update_check']??[];$remote=tech_revision((string)($r['sha']??''));
+ echo '<section class="card"><h3>Actualizaciones disponibles</h3><p>'.h(tech_update_state($s['revision'],$remote)).'</p>';
+ if($r)echo '<p>Última consulta: '.h(date('d/m/Y H:i',(int)$r['checked'])).' · '.h($r['state']).'</p>';
+ if($remote){echo '<p>Revisión remota: '.h($remote).' · '.h($r['date']??'').'</p><pre class="pre">'.h($r['message']??'').'</pre><p><a href="https://github.com/atreyu1968/Dualfp/commit/'.h($remote).'" target="_blank" rel="noopener noreferrer">Ver cambios de la revisión publicada</a></p>';}
+ if($remote&&$s['revision']&&$remote!==$s['revision'])echo '<p><a href="https://github.com/atreyu1968/Dualfp/compare/'.h($s['revision']).'...'.h($remote).'" target="_blank" rel="noopener noreferrer">Comparar revisiones</a></p>';
+ form_start('tech_update_check',['c'=>$cid]);end_form('Comprobar GitHub');echo '<p>Una revisión diferente no garantiza que sea posterior o estable. Consulte las pruebas de GitHub. La instalación sigue requiriendo el actualizador Ubuntu y confirmación por consola.</p></section>';
+}
