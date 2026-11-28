@@ -100,3 +100,11 @@ rc_check(!fc_pending_days($d,$c,'A01','2027-01-08'),'No avisa jornada del dia ni
 rc_check(isset(fc_pending_days($d,$c,'A01','2027-01-12')['2027-01-11']),'Aviso jornada vencida sin asistencia');
 rc_check(fc_recovery_current($d['students'][$c]['A01'],['company'=>$e,'tutor'=>$d['students'][$c]['A01']['tutor']??'','group'=>'g1']),'Recuperacion vinculada a asignacion');
 rc_check(!fc_recovery_current($d['students'][$c]['A01'],['company'=>'otro','tutor'=>'','group'=>'g1']),'Recuperacion anterior no se reactiva');
+
+$_SESSION=['role'=>'admin'];$d['students'][$c]['A01']['name']='Alumno de prueba';$d['students'][$c]['A02']['name']='Sin asignar';$d['students'][$c]['A02']['company']='';
+$rr=fc_group_rows($d,$c,'g1','2027-01-12');
+rc_check(isset($rr['A01'],$rr['A02'])&&count($rr)===2,'Resumen colectivo incluye alumnado identificado');
+rc_check(fc_group_filter($rr['A01'],'pending')&&!fc_group_filter($rr['A02'],'pending'),'Pendientes solo alumnado asignado');
+rc_check(fc_group_filter($rr['A02'],'unassigned')&&!fc_group_filter($rr['A02'],'risk'),'Sin empresa separado del riesgo de horas');
+rc_check(fc_group_filter($rr['A01'],'outside'),'Filtro horas historicas');
+$_SESSION=['role'=>'company','company'=>master_id($e)];rc_check(!fc_group_scope($d,$c,'g1'),'Empresa no accede al resumen colectivo docente');
