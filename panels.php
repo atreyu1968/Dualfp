@@ -143,7 +143,7 @@ function msg_scope(array $d,array $t):bool{
   $r=$d['signature_requests'][$t['request']??'']??null;
   return $r&&in_array($aid,$t['participants']??[],true)&&pf_scope($d,$r);
  }
- if($role==='tutor')return $eid!==''&&isset($d['links'][$cid][$eid])&&isset(tutor_groups($d,$cid)[$d['links'][$cid][$eid]['group']])&&in_array($aid,$t['participants']??[],true);
+ if($role==='tutor')return $eid!==''&&isset($d['links'][$cid][$eid])&&isset(tutor_groups($d,$cid)[$d['links'][$cid][$eid]['group']])&&(empty($t['request'])||in_array($aid,$t['participants']??[],true));
  if($role==='company')return $eid!==''&&isset($d['links'][$cid][$eid])&&master_id($eid)===($_SESSION['company']??'')&&in_array($aid,$t['participants']??[],true)&&(empty($t['student'])||($d['students'][$cid][$t['student']]['company']??null)===$eid);
  return false;
 }
@@ -169,7 +169,7 @@ function msg_unread(array $d,array $t):int{if(!msg_scope($d,$t))return 0;$aid=ms
 function msg_total(array $d):int{$n=0;foreach($d['internal_messages']??[] as $t)$n+=msg_unread($d,$t);return $n;}
 function msg_notify(array &$d,array $cfg,string $dir,string $id):void{
  $t=$d['internal_messages'][$id];$m=end($t['messages']);$sent=[];$allowed=msg_member_options($d,$t['course'],$t['company'],$t['student'],$t['request']);
- foreach($t['participants'] as $aid){if($aid===$m['from']||!isset($allowed[$aid])||!empty($d['message_mute'][$aid][$id]))continue;$mail=$aid==='admin'?$cfg['admin_email']:($d['accounts'][$aid]['email']??'');if(!filter_var($mail,FILTER_VALIDATE_EMAIL)||!mail_ready($cfg))continue;
+ $recipients=$t['participants'];if(empty($t['request']))foreach($allowed as $id=>$label)if(($d['accounts'][$id]['role']??'')==='tutor')$recipients[]=$id;foreach(array_unique($recipients) as $aid){if($aid===$m['from']||!isset($allowed[$aid])||!empty($d['message_mute'][$aid][$id]))continue;$mail=$aid==='admin'?$cfg['admin_email']:($d['accounts'][$aid]['email']??'');if(!filter_var($mail,FILTER_VALIDATE_EMAIL)||!mail_ready($cfg))continue;
  $key=hash('sha256','internal-msg:'.$id.':'.$m['id'].':'.$aid);$ok=resend_mail($cfg,$dir,$mail,'Nuevo mensaje en DualFP Conecta',"Tiene una nueva comunicación en su área privada. Acceda para consultarla.\n".rtrim($cfg['public_url']??'','/').'/index.php?v=messages',$key);$sent[$aid]=['accepted'=>$ok,'at'=>date(DATE_ATOM)];}
  $i=count($t['messages'])-1;$d['internal_messages'][$id]['messages'][$i]['notifications']=$sent;
 }
@@ -188,7 +188,7 @@ function msg_action(string $action,array &$d,array $cfg,string $dir):string{
   $members=[$aid,'admin'];foreach($to as $recipient){if(!is_string($recipient)||!isset($opts[$recipient]))fail('Destinatario no autorizado',403);$members[]=$recipient;}
   $members=array_values(array_unique($members));if(count($members)<2)fail('Seleccione al menos un destinatario');
   $subject=field('subject',180);$body=field('body',6000);if(!$subject||!$body)fail('Asunto y mensaje obligatorios');
-  $id=uid();$d['internal_messages'][$id]=['course'=>$cid,'company'=>$eid,'student'=>$sid,'request'=>$req,'subject'=>$subject,'participants'=>$members,'created'=>date(DATE_ATOM),'updated'=>date(DATE_ATOM),'closed'=>false,'read'=>[$aid=>1],'messages'=>[['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'role'=>$role,'at'=>date(DATE_ATOM),'body'=>$body]]];
+  $id=uid();$d['internal_messages'][$id]=['course'=>$cid,'company'=>$eid,'student'=>$sid,'request'=>$req,'subject'=>$subject,'participants'=>$members,'created'=>date(DATE_ATOM),'updated'=>date(DATE_ATOM),'closed'=>false,'read'=>[$aid=>1],'messages'=>[['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'role'=>$role,'responsibility'=>$role==='tutor'?ct_role($d,$aid,$cid,$d['links'][$cid][$eid??$t['company']]['group']??''):$role,'at'=>date(DATE_ATOM),'body'=>$body]]];
   audit($d,'Conversación interna creada',$cid,$eid);save_db($dir,$d);msg_notify($d,$cfg,$dir,$id);return msg_url($id,$cid);
  }
  $t=$d['internal_messages'][$id]??null;if(!$t||!msg_scope($d,$t))fail('Conversación no autorizada',403);$cid=$t['course'];
@@ -198,7 +198,7 @@ function msg_action(string $action,array &$d,array $cfg,string $dir):string{
  if($action==='msg_reply'){
   if(!msg_writable($d,$t))fail('Conversación de solo lectura',403);$body=field('body',6000);if(!$body)fail('Escriba el mensaje');
   $allowed=msg_member_options($d,$cid,$t['company'],$t['student'],$t['request']);if($aid!=='admin'&&!isset($allowed[$aid]))fail('Ya no tiene permisos de escritura',403);
-  $d['internal_messages'][$id]['messages'][]=['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'role'=>$role,'at'=>date(DATE_ATOM),'body'=>$body];$d['internal_messages'][$id]['updated']=date(DATE_ATOM);$d['internal_messages'][$id]['read'][$aid]=count($d['internal_messages'][$id]['messages']);
+  $d['internal_messages'][$id]['messages'][]=['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'role'=>$role,'responsibility'=>$role==='tutor'?ct_role($d,$aid,$cid,$d['links'][$cid][$eid??$t['company']]['group']??''):$role,'at'=>date(DATE_ATOM),'body'=>$body];$d['internal_messages'][$id]['updated']=date(DATE_ATOM);$d['internal_messages'][$id]['read'][$aid]=count($d['internal_messages'][$id]['messages']);
   audit($d,'Respuesta interna registrada',$cid,$t['company']);save_db($dir,$d);msg_notify($d,$cfg,$dir,$id);return msg_url($id,$cid);
  }
  fail('Acción desconocida',404);
@@ -222,7 +222,7 @@ function msg_ui(array $d,array $cfg,string $cid):void{
  if(!$t){echo '<h2>Selecciona una conversación</h2><p>Los mensajes y respuestas aparecerán aquí.</p>';}else{
  echo '<div class="record-toolbar"><h2>'.h($t['subject']).'</h2><span class="status-pill">'.(!empty($t['closed'])?'Cerrada':'Abierta').'</span></div><p class="muted">'.h($t['course']).' · '.h($t['company']?($d['companies'][master_id($t['company'])]['name']??'Empresa'):'Portafirmas').'</p><p><small>Participantes: '.h(implode(', ',array_map(fn($x)=>msg_name($d,$x),$t['participants']))).'</small></p>';
  if(msg_unread($d,$t)){form_start('msg_read',['thread'=>$id]);end_form('Marcar como leído');}
- foreach($t['messages'] as $m){echo '<div class="message-bubble '.($m['from']===$aid?'mine':'').'"><div class="message-meta"><strong>'.h($m['name']).'</strong><small>'.h(substr(str_replace('T',' ',$m['at']),0,16)).'</small></div><p>'.nl2br(h($m['body'])).'</p></div>';}
+ foreach($t['messages'] as $m){echo '<div class="message-bubble '.($m['from']===$aid?'mine':'').'"><div class="message-meta"><strong>'.h($m['name'].(!empty($m['responsibility'])?' · '.$m['responsibility']:'')).'</strong><small>'.h(substr(str_replace('T',' ',$m['at']),0,16)).'</small></div><p>'.nl2br(h($m['body'])).'</p></div>';}
  if(msg_writable($d,$t)){form_start('msg_reply',['thread'=>$id]);area('body','Responder');end_form('Enviar respuesta');}
  form_start('msg_mute',['thread'=>$id,'mute'=>empty($d['message_mute'][$aid][$id])?'yes':'no']);end_form(empty($d['message_mute'][$aid][$id])?'Silenciar avisos por correo':'Activar avisos por correo');
  if(in_array($role,['admin','tutor'],true)&&$cid===$active&&empty($d['courses'][$cid]['closed'])){form_start(empty($t['closed'])?'msg_close':'msg_reopen',['thread'=>$id]);end_form(empty($t['closed'])?'Cerrar conversación':'Reabrir conversación');}
