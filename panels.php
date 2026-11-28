@@ -846,3 +846,36 @@ function ba_panel(array $d,string $cid,string $mid,bool $ed,bool $center):void{
  if($ed&&$center){$from=[];foreach(company_offer_rows($d,$cid,$mid) as $gid=>$r)if($r['requested']>0&&$r['confirmed']===0&&$r['assigned']===0&&bp_state($d,$cid,$mid,$gid,$r)!=='Reorientada')$from[$gid]=$gs[$gid]??$gid;if($from&&$allowed){form_start('ba_propose',['c'=>$cid,'e'=>$mid]);select_field('from','Grupo solicitado inicialmente',$from);select_field('to','Grupo alternativo autorizado',$allowed);input('places','Plazas propuestas',1,'number',true);area('note','Motivo y adecuación del perfil profesional (visible para la empresa)');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado la adecuación de las actividades formativas</label>';end_form('Proponer alternativa');}}
  echo '</section>';
 }
+
+/* Annual capacity questionnaire: bearer token only authorizes a single response, never private access. */
+function ar_record(array $d,string $token):?array{
+ if(!preg_match('/^[a-f0-9]{64}$/D',$token))return null;$r=$d['first_invites'][hash('sha256',$token)]??null;
+ if(!$r||empty($r['renewal'])||$r['expires']<time()||$r['course']!==$d['settings']['active']||!empty($d['courses'][$r['course']]['closed'])||!company_active($d,$r['company'])||!ar_previous($d,$r['course'],$r['company'])||isset($d['campaign_optouts'][$r['email']])||camp_season_blocked($d,$r['company'],$r['email']))return null;
+ return $r;
+}
+function ar_ui(array $d,string $token):void{
+ $r=ar_record($d,$token);echo '<section class="card narrow"><h1>Renovación de la colaboración FEOE</h1>';if(!$r){echo '<p>Enlace no disponible. Contacte con el departamento para comunicar su disponibilidad.</p></section>';return;}
+ $cid=$r['course'];$mid=$r['company'];if(isset($d['annual_responses'][$cid][$mid])){echo '<p>Ya hemos recibido su respuesta. Muchas gracias. Si necesita modificarla, contacte con el departamento.</p></section>';return;}
+ echo '<p>'.h($d['courses'][$cid]['name']).' · '.h(company_display(company($d,$mid))).'</p><p>Gracias por su colaboración anterior. Indique sus preferencias y disponibilidad para el nuevo curso. Esta respuesta no confirma plazas.</p>';
+ form_start('ar_submit',['token'=>$token]);select_field('interest','¿Desea colaborar este curso?',['yes'=>'Sí','no'=>'No este curso','maybe'=>'Pendiente de concretar']);input('capacity','Capacidad total de alumnado (0 si no dispone de plazas)',0,'number',true);echo '<p>Seleccione los grupos preferidos. Las cantidades por grupo son orientativas y no se suman automáticamente como capacidad comprometida.</p>';
+ foreach(groups(course($d,$cid)) as $gid=>$name){echo '<div class="fields"><label class="check"><input type="checkbox" name="preferences[]" value="'.h($gid).'"> '.h($name).'</label>';input('places['.$gid.']','Plazas orientativas',0,'number');echo '</div>';}
+ select_field('alternative','¿Admitiría propuestas de otros grupos?',['yes'=>'Sí','maybe'=>'Depende del perfil','no'=>'No']);area('note','Periodos, centros de trabajo y otras condiciones');echo '<p>'.h($d['settings']['privacy']??'').'</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo que puedo comunicar esta información en nombre de la empresa y he leído el aviso de privacidad.</label>';end_form('Enviar disponibilidad');echo '</section>';
+}
+function ar_submit(array &$d):string{
+ $token=field('token',64);$r=ar_record($d,$token);if(!$r||field('confirm')!=='yes')fail('Enlace o confirmación inválidos',403);$cid=$r['course'];$mid=$r['company'];if(isset($d['annual_responses'][$cid][$mid]))fail('Respuesta ya registrada',409);
+ $interest=field('interest');$alt=field('alternative');if(!in_array($interest,['yes','no','maybe'],true)||!in_array($alt,['yes','no','maybe'],true))fail('Respuesta inválida');
+ $cap=integer('capacity',1000);$prefs=$_POST['preferences']??[];$places=$_POST['places']??[];if(!is_array($prefs)||!is_array($places))fail('Preferencias inválidas');$gs=groups(course($d,$cid));$selected=[];
+ foreach(array_unique($prefs) as $gid){if(!is_string($gid)||!isset($gs[$gid]))fail('Grupo inválido');$raw=$places[$gid]??'0';if(!is_scalar($raw)||!preg_match('/^\d{1,4}$/D',(string)$raw)||(int)$raw>$cap)fail('Plazas por grupo superiores a la capacidad declarada');$selected[$gid]=(int)$raw;}
+ if($interest==='no'){$cap=0;$selected=[];}elseif($interest==='yes'&&($cap<1||(!$selected&&$alt==='no')))fail('Indique capacidad y preferencias');
+ $d['annual_responses'][$cid][$mid]=['interest'=>$interest,'capacity'=>$cap,'preferences'=>$selected,'alternative'=>$alt,'note'=>field('note',2000),'email'=>$r['email'],'at'=>date(DATE_ATOM),'state'=>'Pendiente','reference'=>hash('sha256',$token)];
+ if(($d['first_contact'][$mid]['course']??'')===$cid)$d['first_contact'][$mid]['stopped']='Respuesta anual registrada';audit($d,'Disponibilidad anual recibida',$cid,$mid);flash('Gracias. Su disponibilidad ha quedado registrada para revisión del centro.');return '?v=annual_response&t='.rawurlencode($token);
+}
+function ar_review(array &$d):string{
+ require_admin();$cid=field('c');$mid=field('e');if($cid!==$d['settings']['active']||!company_active($d,$mid))fail('Curso o empresa no autorizado');editable($d,$cid);$r=$d['annual_responses'][$cid][$mid]??null;if(!$r||$r['state']!=='Pendiente')fail('Respuesta no disponible');
+ $decision=field('decision');if(!in_array($decision,['Revisada','Descartada'],true))fail('Decisión inválida');
+ if($decision==='Revisada'&&$r['interest']==='yes'){foreach($r['preferences'] as $gid=>$n)if($n>0)sd_offer($d,$cid,$mid,['group_interest'=>$gid,'requested'=>$n,'source'=>'Renovación anual','note'=>$r['note']]);}
+ $d['annual_responses'][$cid][$mid]['state']=$decision;$d['annual_responses'][$cid][$mid]['reviewed_at']=date(DATE_ATOM);audit($d,'Respuesta anual · '.$decision,$cid,$mid);return '?v=annual_responses&c='.rawurlencode($cid);
+}
+function ar_admin(array $d,string $cid):void{
+ require_admin();course($d,$cid);$gs=groups(course($d,$cid));echo '<div class="workspace"><h1>Renovación anual · respuestas empresariales</h1><p>Capacidad declarada por la empresa, pendiente de acuerdo. La revisión no crea colaboraciones ni confirma plazas.</p>';foreach($d['annual_responses'][$cid]??[] as $mid=>$r){if(!isset($d['companies'][$mid]))continue;echo '<section class="card"><h2>'.h(company_display(company($d,(string)$mid))).'</h2><p>'.h('Interés: '.(['yes'=>'Sí','no'=>'No este curso','maybe'=>'Pendiente'][$r['interest']]??'').' · Capacidad: '.$r['capacity'].' · Alternativas: '.(['yes'=>'Sí','no'=>'No','maybe'=>'Depende'][$r['alternative']]??'').' · '.$r['state']).'</p>';foreach($r['preferences'] as $gid=>$n)echo '<p>'.h(($gs[$gid]??$gid).' · '.$n.' plazas orientativas').'</p>';echo '<p>'.h($r['note']).'</p><a href="?v=shared_directory&amp;e='.h($mid).'">Ficha y acuerdos de plazas</a>';if($r['state']==='Pendiente'&&$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed'])){form_start('ar_review',['c'=>$cid,'e'=>$mid]);select_field('decision','Resolución',['Revisada'=>'Incorporar preferencias a la bolsa','Descartada'=>'Descartar respuesta']);end_form('Guardar revisión');}echo '</section>';}echo '</div>';
+}
