@@ -1204,10 +1204,18 @@ function ga_scope(array $d,string $cid,string $gid):void{
  if(!in_array($_SESSION['role']??'',['admin','tutor'],true)||!isset($d['courses'][$cid]['groups'][$gid]))fail('Grupo no autorizado',403);
  if(($_SESSION['role']??'')==='tutor')tutor_scope($d,$cid,$gid);
 }
+function tech_worker_status(array $w,int $now):string{
+ $state=$w['state']??'';$last=strtotime((string)($w['completed']??''));$start=strtotime((string)($w['started']??''));
+ if($state==='Error de ejecución')return 'Error en el último intento';
+ if(($last!==false&&$last>$now+60)||($start!==false&&$start>$now+60))return 'Revisar reloj del servidor';
+ if($state==='En ejecución')return $start===false||$now-$start>900?'Ejecución sin confirmar; revisar':'En ejecución';
+ if($last===false)return 'Sin ejecución registrada';
+ return $now-$last>900?'Sin confirmación reciente':'Ejecución reciente';
+}
 function di_service_ui(array $d,array $cfg):void{
- require_admin();$w=$d['system_worker_health']??[];$last=(string)($w['completed']??'');$ts=$last!==''?strtotime($last):false;$age=$ts===false?null:max(0,time()-$ts);$status=$age===null?'Sin ejecución registrada':($age>900?'Sin confirmación reciente':'Ejecución reciente');
+ require_admin();$w=$d['system_worker_health']??[];$last=(string)($w['completed']??'');$status=tech_worker_status($w,time());
  echo '<div class="workspace"><section class="card"><h2>Diagnóstico de correo y tareas programadas</h2><p>Indicadores de configuración y ejecución. No prueban la entrega de correo ni la activación del temporizador.</p><div class="metrics">';panel_metric('Correo configurado',mail_ready($cfg)?'Sí':'No');panel_metric('Modo de correo',($cfg['mail_mode']??'')==='test'?'Prueba':'Producción');panel_metric('Trabajador',$status);echo '</div><table><tbody>';
- foreach(['Último inicio'=>$w['started']??'Sin registro','Última ejecución completada'=>$last?:'Sin registro','Última tarea completada'=>$w['task']??'Sin registro','Estado último intento'=>$w['state']??'Sin registro','Campañas automáticas'=>!empty($d['campaign_settings']['enabled'])?'Habilitadas':'Deshabilitadas','Avisos automáticos'=>!empty($d['notification_settings']['enabled'])?'Habilitados':'Deshabilitados'] as $label=>$value)echo '<tr><th>'.h($label).'</th><td>'.h($value).'</td></tr>';
+ foreach(['Último inicio'=>$w['started']??'Sin registro','Último error registrado'=>$w['failed']??'Sin registro','Última ejecución completada'=>$last?:'Sin registro','Última tarea completada'=>$w['task']??'Sin registro','Estado último intento'=>$w['state']??'Sin registro','Campañas automáticas'=>!empty($d['campaign_settings']['enabled'])?'Habilitadas':'Deshabilitadas','Avisos automáticos'=>!empty($d['notification_settings']['enabled'])?'Habilitados':'Deshabilitados'] as $label=>$value)echo '<tr><th>'.h($label).'</th><td>'.h($value).'</td></tr>';
  echo '</tbody></table><p>La alerta de antigüedad se activa tras 15 minutos sin una ejecución completada. No se muestran claves API ni destinatarios.</p></section></div>';
 }
 
