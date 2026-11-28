@@ -60,12 +60,8 @@ FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php ca
 for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer; do
   [[ -s "$f" && ! -L "$f" ]] || { echo "Archivo ausente o no valido: $f" >&2; exit 1; }
 done
-echo 'Validando sintaxis PHP de la revision descargada...'
-for f in *.php ubuntu/*.php tests/*.php; do
-  php -l "$f" || { echo "Error de sintaxis en $f. No se ha modificado la instalacion." >&2; exit 1; }
-done
-echo 'Ejecutando prueba de integracion RC con datos ficticios...'
-php tests/rc_smoke_test.php || { echo 'Prueba RC fallida. No se ha modificado la instalacion.' >&2; exit 1; }
+echo 'Validando revision descargada con las pruebas locales...'
+bash tests/validate.sh || { echo 'Validacion fallida. No se ha modificado la instalacion.' >&2; exit 1; }
 bash ubuntu/landing-assets.sh --check-source
 apache2ctl configtest
 for f in /usr/local/lib/fpdual/worker.php /etc/systemd/system/fpdual-worker.service /etc/systemd/system/fpdual-worker.timer; do

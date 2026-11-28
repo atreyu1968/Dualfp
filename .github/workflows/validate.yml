@@ -1,0 +1,22 @@
+name: Validacion DualFP 4.0 RC
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PHP CLI and extensions
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-curl php-common
+      - name: Validate source and regression suites
+        run: bash tests/validate.sh
