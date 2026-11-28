@@ -115,3 +115,22 @@ document.querySelectorAll('.location-cascade').forEach(box=>{const cat=JSON.pars
 (function(){const q=document.getElementById('ga-geo-search');if(!q)return;const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();q.addEventListener('input',()=>document.querySelectorAll('#ga-geo-sites tbody tr').forEach(r=>r.hidden=!norm(r.textContent).includes(norm(q.value))));})();
 
 (function(){const q=document.getElementById('ga-geo-search');if(!q)return;for(const b of document.querySelectorAll('[data-ga-region]'))b.addEventListener('click',()=>{q.value=b.dataset.gaRegion;q.dispatchEvent(new Event('input'));q.scrollIntoView({block:'nearest'});});})();
+
+
+// Progressive enhancement: keep the current menu section expanded, never hide links without JS.
+(function(){
+ const nav=document.querySelector('.sidebar nav');if(!nav)return;
+ const labels=[...nav.children].filter(el=>el.classList.contains('navlabel'));if(!labels.length)return;
+ const groups=[];
+ for(const label of labels){
+  const group=document.createElement('details');group.className='side-nav-group';group.setAttribute('name','dualfp-sidebar-sections');
+  const summary=document.createElement('summary');summary.textContent=label.textContent;group.append(summary);
+  const links=document.createElement('div');links.className='side-nav-links';group.append(links);
+  let next=label.nextElementSibling;
+  while(next&&!next.classList.contains('navlabel')&&!next.classList.contains('side-nav-group')){const following=next.nextElementSibling;links.append(next);next=following;}
+  label.replaceWith(group);groups.push(group);
+ }
+ const selected=[...groups].reverse().find(g=>g.querySelector('a.selected,[aria-current="page"]'))||groups[0];
+ selected.open=true;
+ for(const group of groups)group.addEventListener('toggle',()=>{if(group.open)for(const other of groups)if(other!==group&&other.open)other.open=false;});
+})();
