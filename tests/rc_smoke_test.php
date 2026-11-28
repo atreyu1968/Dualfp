@@ -125,3 +125,7 @@ unset($d['placement_capacity'][$c][$e]);$ci=ar_capacity_info($d,$c,$e);rc_check(
 $d['placement_capacity'][$c][$e]=['total'=>6];$ci=ar_capacity_info($d,$c,$e);rc_check($ci['available']===max(0,6-bp_total($d,$c,$e)),'Capacidad pactada descuenta confirmadas');
 $d['agreements'][$e]=['test'=>['verified'=>true,'start'=>'2026-09-01','end'=>'2027-06-30']];$cov=ar_group_coverage($d,$c,$e);rc_check($cov['g1']['covered'],'Convenio cubre periodo completo de grupo');
 $d['agreements'][$e]['test']['end']='2027-01-05';$cov=ar_group_coverage($d,$c,$e);rc_check(!$cov['g1']['covered'],'Convenio vence durante periodo');
+
+$_SESSION=['role'=>'admin'];$d['companies'][$e]['emails']='first-contact-test@example.org';unset($d['first_contact'][$e],$d['annual_responses'][$c][$e]);$d['links'][$c][$e]['status']='Confirmada';$d['links'][$c][$e]['confirmed']=2;
+$fc=pc_first_candidates($d,$c);rc_check(isset($fc[$e])&&$fc[$e]['assigned']>0,'Primer contacto incluye empresas con alumnado asignado');
+rc_check($fc[$e]['status']==='Pendiente de autorización','Plazas confirmadas no equivalen a primer contacto');
