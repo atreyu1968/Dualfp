@@ -1,0 +1,38 @@
+# Manual técnico de Ubuntu y recuperación
+
+## Arquitectura
+Ubuntu Server 24.04 LTS recomendado, Apache, PHP 8.1 o superior, extensiones curl, fileinfo, iconv, openssl y session. No requiere MySQL. Código en /var/www/fpdual; configuración privada /etc/fpdual/config.php; datos /var/lib/fpdual; trabajador /usr/local/lib/fpdual/worker.php. El temporizador systemd se programa cada minuto. El acceso web requiere HTTPS. Consulte el [README principal](../../README.md) para instalación, proxy de confianza y Cloudflare Tunnel. No desactive TLS.
+
+## Instalación nueva
+En servidor dedicado, con DNS y acceso a Internet, revise las instrucciones del README y el instalador antes de ejecutarlo como root. Configure dominio y certificado; cree credenciales administrativas robustas. Configure Resend desde la interfaz, no desde repositorios. No use un seed privado en un repositorio público.
+En instalación existente utilice únicamente el actualizador:
+
+```bash
+cd /tmp
+wget -O dualfp-update.sh https://raw.githubusercontent.com/atreyu1968/Dualfp/main/update.sh
+bash -n dualfp-update.sh
+less dualfp-update.sh
+sudo bash dualfp-update.sh
+```
+
+Confirme en terminal interactiva. El script valida PHP y ejecuta la prueba RC con datos ficticios antes de mantenimiento. Si falla, no omita la prueba: conserve el error y revise el código. Espera al trabajador, detiene Apache y guarda copia privada antes de sustituir código. Intenta restaurar código si falla la sustitución; no restaura automáticamente datos.
+No confunda la revisión publicada con la instalada.
+
+## Verificaciones posteriores
+```bash
+sudo cat /usr/local/lib/fpdual/revision
+sudo apache2ctl configtest
+sudo systemctl status apache2 fpdual-worker.timer --no-pager
+sudo systemctl list-timers fpdual-worker.timer
+sudo journalctl -u fpdual-worker.service -n 50 --no-pager
+sudo ls -lh /var/backups/fpdual/
+```
+Compruebe acceso HTTPS, diagnóstico de integridad y última ejecución registrada. El trabajador puede omitir un turno si otro proceso tiene el bloqueo. Un aviso tras 15 minutos requiere revisión; no equivale por sí solo a caída del servicio. Correo configurado no significa correo entregado. Realice un envío controlado y consulte los eventos de Resend sin divulgar claves.
+
+## Copias y recuperación
+Las copias de actualización se guardan en /var/backups/fpdual/ con acceso restringido. Incluyen datos personales, claves, configuración y documentos. Mantenga copias externas cifradas, controle espacio, defina retención con el centro y pruebe restauración en entorno aislado.
+No extraiga una copia directamente sobre producción en funcionamiento. Antes de una recuperación completa: identifique la copia y revisión, verifique tar -tzf ARCHIVO, acuerde ventana de mantenimiento, detenga el temporizador, espere a la finalización del trabajador sin interrumpir envíos y detenga Apache. Realice una copia del estado actual, incluso si hay incidencias. Extraiga la copia primero en un directorio aislado, compruebe estructura, permisos y consistencia. Restaure código/configuración/datos como conjunto coherente únicamente tras autorización, preservando cambios posteriores si corresponde. Compruebe PHP, Apache y propiedad de archivos, recargue systemd y arranque los servicios que correspondan. Valide acceso y registros antes de reactivar envíos.
+No se proporciona un comando destructivo de restauración automática: la selección de copia, tratamiento de datos posteriores y rutas efectivas requieren revisión del responsable técnico.
+
+## Seguridad operativa
+No exponga /etc/fpdual ni /var/lib/fpdual al servidor web. No publique backups, archivos de alumnos, API keys ni logs privados. Revise usuarios, permisos y certificados. No habilite automatismos hasta completar las pruebas de aceptación. Mantenga el sistema actualizado y registre cambios de revisión.
