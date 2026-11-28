@@ -611,7 +611,7 @@ function bt_team(array $d,string $mid):void{
 }
 function bt_follow(array &$d):string{
  $a=bt_current($d);$cid=field('c');$sid=field('student');if(($_SESSION['role']??'')!=='business_tutor'||!bt_student($d,$a,$cid,$sid)||$cid!==$d['settings']['active'])fail('Alumno no autorizado',403);editable($d,$cid);
- $type=field('type');$note=field('note',3000);if(!in_array($type,['Seguimiento','Incidencia','Actividad','Valoración'],true)||!$note)fail('Registro inválido');
+ $type=field('type');$note=field('note',3000);if(!in_array($type,['Seguimiento','Incidencia','Actividad'],true)||!$note)fail('Registro inválido');
  $d['company_followup'][$cid][uid()]=['master'=>$a['company'],'student'=>$sid,'at'=>date(DATE_ATOM),'type'=>$type,'note'=>$note,'next'=>'','resolved'=>false,'actor'=>$_SESSION['account']];audit($d,'Seguimiento de tutor empresarial',$cid,$a['company']);return '?v=business_tutor&c='.rawurlencode($cid);
 }
 function bt_ui(array $d,string $cid):void{
@@ -619,7 +619,7 @@ function bt_ui(array $d,string $cid):void{
  echo '<div class="workspace"><h1>Tutor empresarial · '.h($a['name']??'').'</h1><p>'.h($d['companies'][$a['company']]['name']).' · '.h($d['courses'][$cid]['name']).'</p><form method="get"><input type="hidden" name="v" value="business_tutor">';select_field('c','Curso',array_map(fn($c)=>$c['name'],$d['courses']),$cid);echo '<button>Cambiar curso</button></form>';
  $students=[];foreach($d['students'][$cid]??[] as $sid=>$st)if(bt_student($d,$a,$cid,(string)$sid))$students[$sid]=$st;
  echo '<div class="metrics">';panel_metric('Alumnado asignado',count($students));panel_metric('Mensajes sin leer',msg_total($d));echo '</div><section class="card"><h2>Mi alumnado</h2>';
- foreach($students as $sid=>$st){echo '<details><summary>'.h($st['name']).'</summary><p>'.h($d['courses'][$cid]['groups'][$st['group']]['name']??'').'</p><a class="button secondary" href="'.h(msg_url('',$cid).'&compose=1&e='.rawurlencode($st['company']).'&student='.rawurlencode((string)$sid)).'">Mensaje al tutor docente</a>';foreach($d['docs'] as $id=>$doc)if($doc['course']===$cid&&($doc['student']??'')===$sid&&bt_doc($d,$doc))echo '<p><a href="?v=download&amp;id='.h($id).'">'.h($doc['category'].' · '.$doc['name']).'</a></p>';foreach($d['company_followup'][$cid]??[] as $r)if($r['student']===$sid&&$r['master']===$a['company'])echo '<p>'.h($r['at'].' · '.$r['type'].' · '.$r['note']).'</p>';at_panel($d,$cid,(string)$sid,$cid===$active&&empty($d['courses'][$cid]['closed']));ev_panel($d,$cid,(string)$sid,$cid===$active&&empty($d['courses'][$cid]['closed']));if($cid===$active&&empty($d['courses'][$cid]['closed'])){form_start('bt_follow',['c'=>$cid,'student'=>$sid]);select_field('type','Actuación',array_combine($x=['Seguimiento','Incidencia','Actividad','Valoración'],$x));area('note','Observaciones');end_form('Registrar actuación');}echo '</details>';}
+ foreach($students as $sid=>$st){echo '<details><summary>'.h($st['name']).'</summary><p>'.h($d['courses'][$cid]['groups'][$st['group']]['name']??'').'</p><a class="button secondary" href="'.h(msg_url('',$cid).'&compose=1&e='.rawurlencode($st['company']).'&student='.rawurlencode((string)$sid)).'">Mensaje al tutor docente</a>';foreach($d['docs'] as $id=>$doc)if($doc['course']===$cid&&($doc['student']??'')===$sid&&bt_doc($d,$doc))echo '<p><a href="?v=download&amp;id='.h($id).'">'.h($doc['category'].' · '.$doc['name']).'</a></p>';foreach($d['company_followup'][$cid]??[] as $r)if($r['student']===$sid&&$r['master']===$a['company'])echo '<p>'.h($r['at'].' · '.$r['type'].' · '.$r['note']).'</p>';at_panel($d,$cid,(string)$sid,$cid===$active&&empty($d['courses'][$cid]['closed']));if($cid===$active&&empty($d['courses'][$cid]['closed'])){form_start('bt_follow',['c'=>$cid,'student'=>$sid]);select_field('type','Actuación',array_combine($x=['Seguimiento','Incidencia','Actividad'],$x));area('note','Observaciones');end_form('Registrar actuación');}echo '</details>';}
  if(!$students)echo '<p>Sin alumnado asignado.</p>';echo '</section><section class="card"><h2>Documentación común</h2>';foreach($d['docs'] as $id=>$doc)if($doc['course']===$cid&&($doc['scope']??'')==='course_common'&&bt_doc($d,$doc))echo '<p><a href="?v=download&amp;id='.h($id).'">'.h($doc['title']??$doc['name']).'</a></p>';echo '</section></div>';
 }
 
@@ -644,29 +644,5 @@ function at_panel(array $d,string $cid,string $sid,bool $ed):void{
  if($ed&&!empty($st['company'])){form_start('at_save',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';input('day','Fecha',date('Y-m-d'),'date',true);select_field('status','Estado',array_combine($x=['Asistencia','Ausencia justificada','Ausencia no justificada','No lectivo'],$x));input('minutes','Minutos de formación efectiva',0,'number',true);echo '</div>';area('note','Observaciones');end_form('Guardar / corregir jornada');}echo '</section>';
 }
 
-/* Training outcomes are transcribed by the teacher from the individual official plan. */
-function ev_back(array $d,string $cid,string $sid):string{return ($_SESSION['role']??'')==='business_tutor'?'?v=business_tutor&c='.rawurlencode($cid):panel_url('teacher',$cid,'students',$d['students'][$cid][$sid]['group']).'&sid='.rawurlencode($sid);}
-function ev_action(string $action,array &$d):string{
- $cid=field('c');$sid=field('student');$role=$_SESSION['role']??'';if(!at_scope($d,$cid,$sid)||$cid!==$d['settings']['active'])fail('Alumno no autorizado',403);editable($d,$cid);
- $st=$d['students'][$cid][$sid];$eid=$st['company']??'';if(!$eid||!isset($d['links'][$cid][$eid]))fail('Sin colaboración');$id=field('outcome');$r=$d['training_outcomes'][$cid][$sid][$id]??null;
- if($action==='ev_add'){
-  if(!in_array($role,['admin','tutor'],true))fail('Reservado al centro',403);$module=field('module',200);$code=field('code',60);$description=field('description',3000);if(!$module||!$code||!$description)fail('Complete módulo, referencia y descripción');
-  foreach($d['training_outcomes'][$cid][$sid]??[] as $x)if($x['company']===$eid&&$x['module']===$module&&$x['code']===$code&&empty($x['archived']))fail('Resultado ya registrado');
-  $id=uid();$d['training_outcomes'][$cid][$sid][$id]=['company'=>$eid,'module'=>$module,'code'=>$code,'description'=>$description,'created'=>date(DATE_ATOM),'created_by'=>ct_owner(),'business'=>'Pendiente','teacher'=>'Pendiente'];audit($d,'Resultado formativo incorporado',$cid,$eid);return ev_back($d,$cid,$sid);
- }
- if(!$r||$r['company']!==$eid||!empty($r['archived']))fail('Resultado no autorizado',403);
- if($action==='ev_archive'){if(!in_array($role,['admin','tutor'],true))fail('Reservado al centro',403);$d['training_outcomes'][$cid][$sid][$id]['archived']=date(DATE_ATOM);audit($d,'Resultado formativo archivado',$cid,$eid);return ev_back($d,$cid,$sid);}
- if($action!=='ev_rate')fail('Acción inválida');$rating=field('rating');$note=field('note',3000);if(!in_array($rating,['Pendiente','En proceso','Alcanzado','No alcanzado','No observado'],true))fail('Valoración inválida');
- $key=$role==='business_tutor'?'business':'teacher';if($key==='business'&&($r['teacher']??'Pendiente')!=='Pendiente')fail('Valoración revisada por el centro. Solicite corrección.',409);
- $d['training_outcome_history'][$cid][$sid][$id][]=$r;$r[$key]=$rating;$r[$key.'_note']=$note;$r[$key.'_actor']=ct_owner();$r[$key.'_at']=date(DATE_ATOM);if($key==='business')$r['business_tutor']=$st['tutor']??'';$d['training_outcomes'][$cid][$sid][$id]=$r;
- audit($d,'Valoración formativa interna actualizada',$cid,$eid);return ev_back($d,$cid,$sid);
-}
-function ev_panel(array $d,string $cid,string $sid,bool $ed):void{
- if(!at_scope($d,$cid,$sid))return;$st=$d['students'][$cid][$sid];if(empty($st['company']))return;$role=$_SESSION['role']??'';$center=in_array($role,['admin','tutor'],true);$ratings=['Pendiente','En proceso','Alcanzado','No alcanzado','No observado'];
- echo '<section class="card"><h3>Valoración del programa formativo</h3><p>Registro interno de resultados del programa oficial. La valoración del tutor empresarial no sustituye la evaluación oficial docente.</p>';
- foreach($d['training_outcomes'][$cid][$sid]??[] as $id=>$r){if($r['company']!==$st['company']||!empty($r['archived']))continue;
- $showBusiness=$center||($r['business_tutor']??'')===($st['tutor']??'');echo '<details><summary>'.h($r['module'].' · '.$r['code']).'</summary><p>'.h($r['description']).'</p><p>Empresa: '.h($showBusiness?$r['business']:'Pendiente').' · Centro: '.h($r['teacher']).'</p>';if($showBusiness)echo '<p>'.h($r['business_note']??'').'</p>';
- if($ed){$key=$center?'teacher':'business';form_start('ev_rate',['c'=>$cid,'student'=>$sid,'outcome'=>$id]);select_field('rating','Valoración',array_combine($ratings,$ratings),($key==='business'&&!$showBusiness)?'Pendiente':$r[$key]);area('note','Evidencias y observaciones',($key==='business'&&!$showBusiness)?'':($r[$key.'_note']??''));end_form('Guardar valoración');if($center){form_start('ev_archive',['c'=>$cid,'student'=>$sid,'outcome'=>$id]);end_form('Archivar resultado');}}echo '</details>';
- }
- if($ed&&$center){form_start('ev_add',['c'=>$cid,'student'=>$sid]);input('module','Módulo profesional','','text',true);input('code','Referencia RA / CE del programa','','text',true);area('description','Descripción literal del resultado o criterio');end_form('Incorporar resultado del programa');}echo '</section>';
-}
+
+/* Academic evaluation is intentionally handled only in the official platform. Legacy data is retained without active editing. */
