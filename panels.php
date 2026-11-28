@@ -188,7 +188,7 @@ function msg_action(string $action,array &$d,array $cfg,string $dir):string{
   $members=[$aid,'admin'];foreach($to as $recipient){if(!is_string($recipient)||!isset($opts[$recipient]))fail('Destinatario no autorizado',403);$members[]=$recipient;}
   $members=array_values(array_unique($members));if(count($members)<2)fail('Seleccione al menos un destinatario');
   $subject=field('subject',180);$body=field('body',6000);if(!$subject||!$body)fail('Asunto y mensaje obligatorios');
-  $id=uid();$d['internal_messages'][$id]=['course'=>$cid,'company'=>$eid,'student'=>$sid,'request'=>$req,'subject'=>$subject,'participants'=>$members,'created'=>date(DATE_ATOM),'updated'=>date(DATE_ATOM),'closed'=>false,'read'=>[$aid=>1],'messages'=>[['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'at'=>date(DATE_ATOM),'body'=>$body]]];
+  $id=uid();$d['internal_messages'][$id]=['course'=>$cid,'company'=>$eid,'student'=>$sid,'request'=>$req,'subject'=>$subject,'participants'=>$members,'created'=>date(DATE_ATOM),'updated'=>date(DATE_ATOM),'closed'=>false,'read'=>[$aid=>1],'messages'=>[['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'role'=>$role,'at'=>date(DATE_ATOM),'body'=>$body]]];
   audit($d,'Conversación interna creada',$cid,$eid);save_db($dir,$d);msg_notify($d,$cfg,$dir,$id);return msg_url($id,$cid);
  }
  $t=$d['internal_messages'][$id]??null;if(!$t||!msg_scope($d,$t))fail('Conversación no autorizada',403);$cid=$t['course'];
@@ -198,7 +198,7 @@ function msg_action(string $action,array &$d,array $cfg,string $dir):string{
  if($action==='msg_reply'){
   if(!msg_writable($d,$t))fail('Conversación de solo lectura',403);$body=field('body',6000);if(!$body)fail('Escriba el mensaje');
   $allowed=msg_member_options($d,$cid,$t['company'],$t['student'],$t['request']);if($aid!=='admin'&&!isset($allowed[$aid]))fail('Ya no tiene permisos de escritura',403);
-  $d['internal_messages'][$id]['messages'][]=['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'at'=>date(DATE_ATOM),'body'=>$body];$d['internal_messages'][$id]['updated']=date(DATE_ATOM);$d['internal_messages'][$id]['read'][$aid]=count($d['internal_messages'][$id]['messages']);
+  $d['internal_messages'][$id]['messages'][]=['id'=>uid(),'from'=>$aid,'name'=>msg_name($d,$aid),'role'=>$role,'at'=>date(DATE_ATOM),'body'=>$body];$d['internal_messages'][$id]['updated']=date(DATE_ATOM);$d['internal_messages'][$id]['read'][$aid]=count($d['internal_messages'][$id]['messages']);
   audit($d,'Respuesta interna registrada',$cid,$t['company']);save_db($dir,$d);msg_notify($d,$cfg,$dir,$id);return msg_url($id,$cid);
  }
  fail('Acción desconocida',404);
@@ -206,7 +206,7 @@ function msg_action(string $action,array &$d,array $cfg,string $dir):string{
 function msg_ui(array $d,array $cfg,string $cid):void{
  $role=$_SESSION['role']??'';$aid=msg_actor();if(!in_array($role,['admin','tutor','company','director','signer'],true)||!$aid)fail('Acceso no autorizado',403);
  $active=$d['settings']['active'];$id=(string)($_GET['thread']??'');$t=$id!==''?($d['internal_messages'][$id]??null):null;if($id!==''&&(!$t||!msg_scope($d,$t)))fail('Conversación no autorizada',403);
- $cid=$t['course']??$cid;$threads=array_filter($d['internal_messages']??[],fn($x)=>msg_scope($d,$x)&& (in_array($role,['director','signer'],true)||$x['course']===$cid));uasort($threads,fn($a,$b)=>strcmp($b['updated'],$a['updated']));
+ $cid=$t['course']??$cid;$fc=(string)($_GET['filter_company']??'');$fs=(string)($_GET['filter_student']??'');$threads=array_filter($d['internal_messages']??[],fn($x)=>msg_scope($d,$x)&& (in_array($role,['director','signer'],true)||$x['course']===$cid)&&($fc===''||($x['company']??'')===$fc)&&($fs===''||($x['student']??'')===$fs));uasort($threads,fn($a,$b)=>strcmp($b['updated'],$a['updated']));
  echo '<div class="workspace messages-workspace"><div class="record-toolbar"><h1>Mensajería interna</h1><a class="button" href="'.h(msg_url('',$active).'&compose=1').'">+ Nuevo mensaje</a></div><p class="muted">Comunicaciones privadas de la FEOE. Administración supervisa las conversaciones. El correo solo avisa de nuevos mensajes.</p><div class="metrics">';panel_metric('Conversaciones',count($threads));panel_metric('No leídos',array_sum(array_map(fn($x)=>msg_unread($d,$x),$threads)));panel_metric('Abiertas',count(array_filter($threads,fn($x)=>empty($x['closed']))));echo '</div>';
  if(isset($_GET['compose'])){
   $req=(string)($_GET['request']??'');$r=$req!==''?($d['signature_requests'][$req]??null):null;if($req!==''&&(!$r||!pf_scope($d,$r)||$r['course']!==$active))fail('Solicitud no autorizada',403);
@@ -227,4 +227,40 @@ function msg_ui(array $d,array $cfg,string $cid):void{
  form_start('msg_mute',['thread'=>$id,'mute'=>empty($d['message_mute'][$aid][$id])?'yes':'no']);end_form(empty($d['message_mute'][$aid][$id])?'Silenciar avisos por correo':'Activar avisos por correo');
  if(in_array($role,['admin','tutor'],true)&&$cid===$active&&empty($d['courses'][$cid]['closed'])){form_start(empty($t['closed'])?'msg_close':'msg_reopen',['thread'=>$id]);end_form(empty($t['closed'])?'Cerrar conversación':'Reabrir conversación');}
  }echo '</section></div></div>';
+}
+
+/* Separate communication register. Never copy platform messages into manual contact history. */
+function msg_history_rows(array $d,string $cid,array $links,string $sid=''):array{
+ $rows=[];
+ foreach($d['internal_messages']??[] as $id=>$t){
+  if($t['course']!==$cid||!isset($links[$t['company']??''])||($sid!==''&&($t['student']??'')!==$sid)||!msg_scope($d,$t))continue;
+  foreach($t['messages'] as $m)$rows[]=['thread'=>$id,'message'=>$m['id'],'company'=>$t['company'],'student'=>$t['student']??'','subject'=>$t['subject'],'at'=>$m['at'],'from'=>$m['name'],'role'=>$m['role']??'','body'=>$m['body'],'state'=>empty($t['closed'])?'Abierta':'Cerrada'];
+ }
+ usort($rows,fn($a,$b)=>strcmp($b['at'],$a['at']));return $rows;
+}
+function msg_history_panel(array $d,string $cid,string $eid,string $sid=''):void{
+ if($eid===''||!isset($d['links'][$cid][$eid]))return;
+ $role=$_SESSION['role']??'';if($role==='tutor'&&!isset(tutor_groups($d,$cid)[$d['links'][$cid][$eid]['group']]))return;
+ if($role==='company'&&master_id($eid)!==($_SESSION['company']??''))return;
+ if(!in_array($role,['admin','tutor','company'],true))return;
+ $rows=msg_history_rows($d,$cid,[$eid=>true],$sid);$threads=count(array_unique(array_column($rows,'thread')));
+ echo '<section class="card"><div class="record-toolbar"><h3>Comunicaciones internas</h3><span>'.h((string)$threads).' conversaciones · '.h((string)count($rows)).' mensajes</span></div><p class="muted">Registro automático, independiente de llamadas, visitas y correos directos.</p><div class="actions">';
+ $q=['v'=>'messages','c'=>$cid,'filter_company'=>$eid,'filter_student'=>$sid];echo '<a class="button secondary" href="?'.h(http_build_query($q)).'">Historial completo</a>';
+ if($cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']))echo '<a class="button" href="?'.h(http_build_query(['v'=>'messages','c'=>$cid,'compose'=>1,'e'=>$eid,'student'=>$sid])).'">Nuevo mensaje</a>';
+ if($rows)echo '<a class="button secondary" href="?'.h(http_build_query(['v'=>'message_history','c'=>$cid,'e'=>$eid,'student'=>$sid])).'">Informe imprimible / PDF</a>';
+ echo '</div>';if(!$rows)echo '<p>No hay comunicaciones internas registradas en este ámbito.</p>';
+ foreach(array_slice($rows,0,5) as $r)echo '<div class="event"><small>'.h(substr(str_replace('T',' ',$r['at']),0,16).' · '.$r['from']).'</small><p><a href="'.h(msg_url($r['thread'],$cid)).'">'.h($r['subject']).'</a></p><p>'.h(function_exists('mb_substr')?mb_substr($r['body'],0,180):substr($r['body'],0,180)).'</p></div>';echo '</section>';
+}
+function msg_history_html(array $d,string $cid,array $links,string $sid=''):string{
+ $rows=msg_history_rows($d,$cid,$links,$sid);$out='<!doctype html><html lang="es"><meta charset="utf-8"><title>Registro de comunicaciones internas FEOE</title><link rel="stylesheet" href="style.css?v=3174"><body class="message-report"><main><h1>Registro de comunicaciones internas FEOE</h1><p>'.h($d['settings']['center']).' · '.h($d['courses'][$cid]['name']??$cid).'</p><p>Generado: '.h(date('d/m/Y H:i')).' · '.h((string)count($rows)).' mensajes. No incluye llamadas, visitas ni correos directos.</p><p>Documento de consulta. Para obtener un PDF use Imprimir / Guardar como PDF en su navegador.</p>';
+ foreach(array_reverse($rows) as $r){$out.='<article class="card"><h2>'.h($r['subject']).'</h2><p>'.h($d['companies'][master_id($r['company'])]['name']??'Empresa').' · '.h($d['students'][$cid][$r['student']]['name']??'General').'</p><p>'.h($r['at'].' · '.$r['from'].' · '.$r['role'].' · '.$r['state']).'</p><p>'.nl2br(h($r['body'])).'</p><small>Conversación: '.h($r['thread']).' · Mensaje: '.h($r['message']).'</small></article>';}
+ return $out.'</main></body></html>';
+}
+function msg_history_route(array $d,string $cid,string $eid):never{
+ $role=$_SESSION['role']??'';if(!in_array($role,['admin','tutor','company'],true))fail('Acceso no autorizado',403);
+ if($eid===''||!isset($d['links'][$cid][$eid]))fail('Colaboración no válida',404);
+ if($role==='tutor')tutor_company_scope($d,$cid,$eid);if($role==='company')company_link_scope($d,$cid,$eid);
+ $sid=(string)($_GET['student']??'');if($sid!==''&&($d['students'][$cid][$sid]['company']??null)!==$eid)fail('Alumno no autorizado',403);
+ audit($d,'Consulta de registro de comunicaciones',$cid,$eid);
+ header('Content-Type: text/html; charset=UTF-8');echo msg_history_html($d,$cid,[$eid=>true],$sid);exit;
 }
