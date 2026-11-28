@@ -21,7 +21,12 @@ function fail(string $m,int $code=400): never {
  if($role&&!empty($_SESSION['csrf']))echo '<form method="post" action="index.php">'.post_hidden('logout').'<button class="secondary" type="submit">Cerrar sesión</button></form>';
  echo '</div></section></main></body></html>';exit;
 }
-function go(string $q=''): never {header('Location: index.php'.$q,true,303);exit;}
+function local_redirect(string $q=''):string{
+ if(str_starts_with($q,'index.php?'))$q=substr($q,9);
+ if($q!==''&&(!str_starts_with($q,'?')||preg_match('/[\\r\\n]/',$q)))return 'index.php';
+ return 'index.php'.$q;
+}
+function go(string $q=''): never {header('Location: '.local_redirect($q),true,303);exit;}
 function field(string $k,int $max=500): string {$v=$_POST[$k]??'';if(!is_string($v)||strlen($v)>$max)fail('Campo inválido: '.$k);return trim($v);}
 function integer(string $k,int $max=500): int {$v=filter_var($_POST[$k]??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>$max]]);if($v===false)fail('Cantidad inválida');return $v;}
 function email(string $k): string {$v=strtolower(field($k,254));if(!filter_var($v,FILTER_VALIDATE_EMAIL))fail('Correo no válido');return $v;}

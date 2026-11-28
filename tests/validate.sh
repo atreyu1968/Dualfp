@@ -11,7 +11,7 @@ echo '=== Sintaxis Bash ==='
 for f in *.sh ubuntu/*.sh tests/*.sh; do bash -n "$f"; done
 if command -v node >/dev/null; then node --check app.js; else echo 'AVISO: Node no instalado; sintaxis JS pendiente.'; fi
 echo '=== Suites PHP con datos ficticios ==='
-suites=(campaigns directory_management enrichment imports inbox multigroup rc_smoke)
+suites=(campaigns directory_management enrichment imports inbox multigroup rc_smoke worker)
 passed=0
 failed=0
 for suite in "${suites[@]}"; do
