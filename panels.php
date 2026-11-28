@@ -698,3 +698,65 @@ function agc_csv(array $d,string $cid,string $gid):string{
  foreach($d['contact_agenda'][$cid]??[] as $id=>$r){if(!agc_scope($d,$cid,$r['company'],$gid))continue;$versions=$d['contact_agenda_history'][$cid][$id]??[];$versions[]=$r;foreach($versions as $i=>$v){$mid=master_id($v['company']);$out[]=[$id,$i===count($versions)-1?'Vigente':'Histórica',$cid,$d['courses'][$cid]['groups'][$gid]['name'],company_display(company($d,$mid)),$d['students'][$cid][$v['student']??'']['name']??'',$d['companies'][$mid]['tutors'][$v['tid']??'']['name']??'',$v['channel'],$v['state'],$v['day'],$v['time'],$v['actual'],$v['next'],$v['purpose'],$v['note'],msg_name($d,$v['actor']??''),$v['updated']];}}
  return csv($out);
 }
+
+/* Private local PDF staging. No remote API, no automatic publication. */
+function bd_links(array $d,string $cid,string $gid):array{
+ $role=$_SESSION['role']??'';if(!in_array($role,['admin','tutor'],true)||!isset($d['courses'][$cid]))fail('Acceso no autorizado',403);
+ if($role==='tutor')tutor_scope($d,$cid,$gid);
+ return array_filter(active_company_links($d,$cid),fn($l)=>($gid===''&&$role==='admin')||$l['group']===$gid);
+}
+function bd_norm(string $x):string{
+ $x=mb_strtolower($x,'UTF-8');$x=strtr($x,['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','ü'=>'u','ñ'=>'n']);return trim(preg_replace('/[^a-z0-9]+/',' ',$x));
+}
+function bd_text(string $path):string{
+ if(!is_executable('/usr/bin/pdftotext')||!is_executable('/usr/bin/timeout')||!function_exists('proc_open'))return '';
+ $p=proc_open(['/usr/bin/timeout','5','/usr/bin/pdftotext','-f','1','-l','3','-enc','UTF-8',$path,'-'],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','a']],$pipes);
+ if(!is_resource($p))return '';$out=stream_get_contents($pipes[1],160000);fclose($pipes[1]);proc_close($p);return is_string($out)?$out:'';
+}
+function bd_suggest(array $d,string $cid,array $links,string $name,string $path):array{
+ $txt=bd_norm($name.' '.bd_text($path));$category='';foreach(['Asignación individual'=>['asignacion individual','asignacion del alumno'],'Plan formativo'=>['programa formativo','plan formativo'],'Convenio'=>['convenio de colaboracion','convenio de cooperacion']] as $k=>$terms)foreach($terms as $term)if(str_contains($txt,$term)){$category=$category===''?$k:($category===$k?$k:'Ambiguo');break;}
+ $students=[];$companies=[];foreach($d['students'][$cid]??[] as $sid=>$st){if(!isset($links[$st['company']??'']))continue;$n=bd_norm($st['name']??'');if(strlen($n)>=8&&str_contains(' '.$txt.' ',' '.$n.' '))$students[$sid]=$st['company'];}
+ foreach($links as $eid=>$l){$e=company($d,(string)$eid);foreach([$e['name']??'',$e['trade_name']??'',$e['nif']??''] as $name0){$n=bd_norm($name0);if(strlen($n)>=7&&str_contains(' '.$txt.' ',' '.$n.' '))$companies[$eid]=true;}}
+ $sid=count($students)===1?(string)array_key_first($students):'';$eid=$sid!==''?$students[$sid]:(count($companies)===1?(string)array_key_first($companies):'');
+ if($sid!==''&&$companies&&!isset($companies[$eid])){$eid='';$sid='';}
+ if($category==='Convenio')$sid='';return ['category'=>$category==='Ambiguo'?'':$category,'company'=>$eid,'student'=>$sid];
+}
+function bd_cleanup(string $dir):void{
+ foreach(glob($dir.'/files/batch-*')?:[] as $p)if(is_file($p)&&filemtime($p)<time()-86400)@unlink($p);
+}
+function bd_action(string $action,array &$d,string $dir):string{
+ $cid=field('c');$gid=field('g');$links=bd_links($d,$cid,$gid);if($cid!==$d['settings']['active'])fail('Curso histórico',403);editable($d,$cid);
+ $back=($_SESSION['role']==='admin')?'?v=documents&c='.rawurlencode($cid):panel_url('teacher',$cid,'docs',$gid);$actor=ct_owner();bd_cleanup($dir);
+ $batch=$_SESSION['bd_batch']??null;
+ if($action==='bd_stage'){
+  if($batch)fail('Confirme o descarte primero el lote pendiente');$files=$_FILES['pdfs']??null;if(!$files||!is_array($files['name'])||count($files['name'])>15||count($files['name'])<1)fail('Seleccione de 1 a 15 PDF');
+  $total=0;$items=[];foreach($files['name'] as $i=>$name){$size=(int)$files['size'][$i];$total+=$size;if($files['error'][$i]!==UPLOAD_ERR_OK||$size<1||$size>10*1024*1024||$total>40*1024*1024||!is_uploaded_file($files['tmp_name'][$i])||(new finfo(FILEINFO_MIME_TYPE))->file($files['tmp_name'][$i])!=='application/pdf')fail('Lote inválido: PDF de hasta 10 MB y 40 MB en total');}
+  foreach($files['name'] as $i=>$name){$id=uid();$path=$dir.'/files/batch-'.$id;if(!move_uploaded_file($files['tmp_name'][$i],$path)){foreach($items as $x)@unlink($dir.'/files/batch-'.$x['id']);fail('No se pudo preparar el lote',500);}chmod($path,0600);$items[$id]=['id'=>$id,'name'=>basename($name),'size'=>(int)$files['size'][$i],'sha256'=>hash_file('sha256',$path)]+bd_suggest($d,$cid,$links,basename($name),$path);}
+  $_SESSION['bd_batch']=['actor'=>$actor,'course'=>$cid,'group'=>$gid,'items'=>$items,'at'=>time()];return $back;
+ }
+ if(!$batch||$batch['actor']!==$actor||$batch['course']!==$cid||$batch['group']!==$gid)fail('Lote no autorizado',403);
+ if($action==='bd_cancel'){foreach($batch['items'] as $id=>$x)@unlink($dir.'/files/batch-'.$id);unset($_SESSION['bd_batch']);return $back;}
+ if($action!=='bd_commit'||field('confirm')!=='yes')fail('Confirme la clasificación');
+ $posted=$_POST['items']??[];if(!is_array($posted))fail('Lote inválido');$plan=[];$seen=[];
+ foreach($batch['items'] as $id=>$x){$r=$posted[$id]??[];if(!is_array($r)||($r['include']??'')!=='yes')continue;$eid=(string)($r['company']??'');$sid=(string)($r['student']??'');$cat=(string)($r['category']??'');$replace=(string)($r['replace']??'');$reason=trim((string)($r['reason']??''));
+ if(!isset($links[$eid])||!in_array($cat,['Convenio','Plan formativo','Asignación individual','Anexo','Seguimiento','Otro'],true))fail('Seleccione destino y tipo de cada PDF incluido');
+ if($sid!==''&&($d['students'][$cid][$sid]['company']??null)!==$eid)fail('Alumno no vinculado al destino');
+ if(in_array($cat,['Plan formativo','Asignación individual'],true)&&$sid==='')fail('Seleccione alumno para el documento individual');
+ if($cat==='Convenio'&&$sid!=='')fail('El convenio no es individual');
+ $path=$dir.'/files/batch-'.$id;if(!is_file($path)||!hash_equals($x['sha256'],hash_file('sha256',$path)))fail('Lote caducado o alterado');
+ $key=$eid.'|'.$sid.'|'.$cat.'|'.$x['sha256'];if(isset($seen[$key]))fail('PDF duplicado en el lote');$seen[$key]=true;
+ foreach($d['docs'] as $oldid=>$doc){if($doc['course']===$cid&&$doc['company']===$eid&&($doc['student']??'')===$sid&&$doc['category']===$cat){$hash=$doc['sha256']??(is_file($dir.'/files/'.$oldid)?hash_file('sha256',$dir.'/files/'.$oldid):'');if($hash===$x['sha256'])fail('PDF ya incorporado: '.$x['name']);}}
+ if($replace!==''){$old=$d['docs'][$replace]??null;if(!$old||!dv_can_replace($d,$old)||$old['company']!==$eid||($old['student']??'')!==$sid||$old['category']!==$cat||dv_pending($d,$replace)||$reason===''||isset($seen['replace:'.$replace]))fail('Sustitución inválida o firma activa');$seen['replace:'.$replace]=true;}
+ $plan[$id]=['company'=>$eid,'student'=>$sid,'category'=>$cat,'replace'=>$replace,'reason'=>mb_substr($reason,0,2000)];
+ }
+ if(!$plan)fail('Seleccione al menos un PDF');$moved=[];foreach($plan as $id=>$r){if(!rename($dir.'/files/batch-'.$id,$dir.'/files/'.$id)){foreach($moved as $m)@rename($dir.'/files/'.$m,$dir.'/files/batch-'.$m);fail('No se pudo guardar el lote',500);}$moved[]=$id;}
+ foreach($plan as $id=>$r){$x=$batch['items'][$id];$old=$d['docs'][$r['replace']]??[];$d['docs'][$id]=['course'=>$cid,'company'=>$r['company'],'student'=>$r['student'],'category'=>$r['category'],'name'=>$x['name'],'size'=>$x['size'],'sha256'=>$x['sha256'],'at'=>date(DATE_ATOM),'by'=>$_SESSION['role'],'uploaded_by'=>$actor,'shared'=>false,'review_state'=>'Aportado','note'=>'Importación local de PDF','complementary'=>false,'required_action'=>'','version'=>$old?(int)($old['version']??1)+1:1,'replaces'=>$r['replace'],'replacement_reason'=>$r['reason']];if($old){$d['docs'][$r['replace']]['replaced_by']=$id;$d['docs'][$r['replace']]['replaced_at']=date(DATE_ATOM);$d['docs'][$r['replace']]['replaced_by_actor']=$actor;$d['docs'][$r['replace']]['replacement_reason']=$r['reason'];}audit($d,'PDF incorporado por lote · '.$id,$cid,$r['company']);}
+ foreach($batch['items'] as $id=>$x)if(!isset($plan[$id]))@unlink($dir.'/files/batch-'.$id);unset($_SESSION['bd_batch']);flash(count($plan).' PDF incorporados; pendientes de revisión y publicación.');return $back;
+}
+function bd_panel(array $d,string $cid,string $gid,bool $ed):void{
+ if(!$ed||$cid!==$d['settings']['active'])return;$links=bd_links($d,$cid,$gid);echo '<section class="card"><h2>Importación múltiple de PDF</h2><p>Clasificación local orientativa por nombre y texto extraíble. Revise todos los destinos. No se conecta a GDCAN ni a IA externa.</p>';
+ $batch=$_SESSION['bd_batch']??null;if(!$batch){form_start('bd_stage',['c'=>$cid,'g'=>$gid],true);echo '<label>PDF (hasta 15 archivos, 10 MB por archivo y 40 MB por lote)<input type="file" name="pdfs[]" accept=".pdf" multiple required></label>';end_form('Preparar clasificación');echo '</section>';return;}
+ if($batch['actor']!==ct_owner()||$batch['course']!==$cid||$batch['group']!==$gid){echo '<p>Hay un lote pendiente en otro ámbito. Regrese a ese grupo para descartarlo o confirmarlo.</p></section>';return;}
+ $companies=[''=>'Seleccione empresa'];foreach($links as $eid=>$l)$companies[$eid]=collaboration_label($d,$cid,(string)$eid);$students=[''=>'General'];foreach($d['students'][$cid]??[] as $sid=>$st)if(isset($links[$st['company']??'']))$students[$sid]=$st['name'].' · '.$companies[$st['company']];$cats=[''=>'Seleccione tipo']+array_combine($x=['Convenio','Plan formativo','Asignación individual','Anexo','Seguimiento','Otro'],$x);$repl=[''=>'Nueva incorporación'];foreach($d['docs'] as $id=>$doc)if($doc['course']===$cid&&isset($links[$doc['company']])&&dv_can_replace($d,$doc))$repl[$id]=$doc['category'].' · '.$doc['name'].' · '.$companies[$doc['company']];
+ form_start('bd_commit',['c'=>$cid,'g'=>$gid]);foreach($batch['items'] as $id=>$x){$prefix='items['.$id.']';echo '<fieldset><legend>'.h($x['name']).'</legend><label class="check"><input type="checkbox" name="'.h($prefix.'[include]').'" value="yes"> Incorporar tras comprobar el PDF original</label><div class="fields">';select_field($prefix.'[company]','Empresa / grupo',$companies,$x['company']);select_field($prefix.'[student]','Alumno',$students,$x['student']);select_field($prefix.'[category]','Tipo',$cats,$x['category']);select_field($prefix.'[replace]','Sustituir documento',$repl);input($prefix.'[reason]','Motivo de sustitución');echo '</div></fieldset>';}echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado los destinos y las versiones; no se publicarán automáticamente.</label>';end_form('Incorporar seleccionados');form_start('bd_cancel',['c'=>$cid,'g'=>$gid]);end_form('Descartar lote');echo '</section>';
+}
