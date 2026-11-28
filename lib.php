@@ -290,7 +290,7 @@ function fc_alert_scope(array $d,string $cid,array $st,string $role,array $acc):
 }
 function fc_pending_days(array $d,string $cid,string $sid,string $today):array{
  $st=$d['students'][$cid][$sid]??[];$out=[];if(empty($st['company']))return $out;
- foreach(fc_dates($d,$cid,$sid) as $day=>$m){if($day>=$today)continue;$r=$d['attendance'][$cid][$sid][$day]??[];if(($r['company']??null)!==$st['company']||!in_array($r['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true))$out[$day]=$m;}return $out;
+ foreach(fc_dates($d,$cid,$sid) as $day=>$m){if($day>=$today)continue;$r=$d['attendance'][$cid][$sid][$day]??[];if(!fc_previous_record($st,$r)&&(($r['company']??null)!==$st['company']||!in_array($r['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true)))$out[$day]=$m;}return $out;
 }
 function fc_recovery_current(array $st,array $r):bool{
  return !empty($st['company'])&&($r['company']??null)===$st['company']&&($r['tutor']??'')===($st['tutor']??'')&&($r['group']??'')===($st['group']??'');
@@ -306,4 +306,12 @@ function fc_pattern(array $d,string $cid,string $sid):array{
 function fc_period_valid(string $cid,string $start,string $end):bool{
  if(!preg_match('/^(20[0-9]{2})-(20[0-9]{2})$/D',$cid,$m)||(int)$m[2]!==((int)$m[1]+1))return false;
  return fc_valid_date($start)&&fc_valid_date($end)&&$start<=$end&&$start>=$m[1].'-09-01'&&$end<=$m[2].'-08-31';
+}
+
+function fc_previous_record(array $st,array $r):bool{
+ return !empty($r['company'])&&(!empty($r['assignment_ended_at'])||$r['company']!==($st['company']??''));
+}
+function fc_previous_totals(array $d,string $cid,string $sid,string $today):array{
+ $st=$d['students'][$cid][$sid]??[];$out=['reviewed'=>0,'pending'=>0];
+ foreach($d['attendance'][$cid][$sid]??[] as $day=>$r)if($day<=$today&&fc_previous_record($st,$r)&&($r['status']??'')==='Asistencia')$out[empty($r['reviewed'])?'pending':'reviewed']+=max(0,(int)($r['minutes']??0));return $out;
 }

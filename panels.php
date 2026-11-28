@@ -638,15 +638,15 @@ function at_action(array &$d):string{
  $st=$d['students'][$cid][$sid];$eid=$st['company']??'';if(!$eid||!isset($d['links'][$cid][$eid]))fail('Sin asignación');
  $day=field('day');if(!cv_date($day)||$day>date('Y-m-d'))fail('Fecha inválida');$planned=fc_minutes($d,$cid,$sid,$day);if(!$planned)fail('Fecha sin jornada FEOE programada',409);$status=field('status');if(!in_array($status,['Asistencia','Ausencia justificada','Ausencia no justificada'],true))fail('Estado inválido');
  $minutes=integer('minutes',1440);if($minutes>$planned)fail('Los minutos superan la jornada programada',409);if(($status==='Asistencia'&&$minutes===0)||($status!=='Asistencia'&&$minutes!==0))fail('Minutos incompatibles con el estado');
- $note=field('note',2000);$old=$d['attendance'][$cid][$sid][$day]??null;$role=$_SESSION['role'];if($role==='business_tutor'&&($old['reviewed']??false))fail('Registro revisado por el centro; solicite corrección',409);
+ $note=field('note',2000);$old=$d['attendance'][$cid][$sid][$day]??null;$role=$_SESSION['role'];if($old&&fc_previous_record($st,$old))fail('Jornada de otra asignación; contacte con el centro para revisar el histórico',409);if($role==='business_tutor'&&($old['reviewed']??false))fail('Registro revisado por el centro; solicite corrección',409);
  $r=['company'=>$eid,'tutor'=>$st['tutor']??'','day'=>$day,'status'=>$status,'minutes'=>$minutes,'note'=>$note,'actor'=>ct_owner(),'at'=>date(DATE_ATOM),'reviewed'=>$role!=='business_tutor'];
  if($old)$d['attendance_history'][$cid][$sid][$day][]=$old;$d['attendance'][$cid][$sid][$day]=$r;audit($d,'Registro de asistencia actualizado',$cid,$eid);
  return $role==='business_tutor'?'?v=business_tutor&c='.rawurlencode($cid):($role==='admin'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($st['group']).'&student='.rawurlencode($sid):panel_url('teacher',$cid,'students',$st['group']).'&sid='.rawurlencode($sid));
 }
 function at_panel(array $d,string $cid,string $sid,bool $ed):void{
- if(!at_scope($d,$cid,$sid))return;fc_student_ui($d,$cid,$sid,$ed);$st=$d['students'][$cid][$sid];$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>$r['company']===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??'')));krsort($rows);
+ if(!at_scope($d,$cid,$sid))return;fc_student_ui($d,$cid,$sid,$ed);$st=$d['students'][$cid][$sid];$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>fc_record_visible($st,$r));krsort($rows);
  $mins=array_sum(array_column($rows,'minutes'));$verified=array_sum(array_column(array_filter($rows,fn($r)=>!empty($r['reviewed'])),'minutes'));echo '<section class="card"><h3>Asistencia y horas</h3><p>Horas registradas: '.h(number_format($mins/60,2,',','.')).' · Revisadas por el centro: '.h(number_format($verified/60,2,',','.')).'</p><table><thead><tr><th>Fecha</th><th>Estado</th><th>Minutos</th><th>Revisión</th></tr></thead><tbody>';foreach($rows as $r)echo '<tr><td>'.h($r['day']).'</td><td>'.h($r['status']).'</td><td>'.h($r['minutes']).'</td><td>'.(!empty($r['reviewed'])?'Revisado':'Pendiente').'</td></tr>';echo '</tbody></table>';
- if($ed&&!empty($st['company'])){form_start('at_save',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';$dates=array_filter(fc_dates($d,$cid,$sid),fn($m,$day)=>$day<=date('Y-m-d'),ARRAY_FILTER_USE_BOTH);$opts=[''=>'Seleccione jornada prevista'];foreach($dates as $day=>$m)$opts[$day]=$day.' · '.$m.' min';select_field('day','Jornada prevista',$opts);select_field('status','Estado',array_combine($x=['Asistencia','Ausencia justificada','Ausencia no justificada'],$x));input('minutes','Minutos de formación efectiva',0,'number',true);echo '</div>';area('note','Observaciones');end_form('Guardar / corregir jornada');}echo '</section>';
+ if($ed&&!empty($st['company'])){form_start('at_save',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';$dates=array_filter(fc_dates($d,$cid,$sid),fn($m,$day)=>$day<=date('Y-m-d'),ARRAY_FILTER_USE_BOTH);$opts=[''=>'Seleccione jornada prevista'];foreach($dates as $day=>$m)if(!fc_previous_record($st,$d['attendance'][$cid][$sid][$day]??[]))$opts[$day]=$day.' · '.$m.' min';select_field('day','Jornada prevista',$opts);select_field('status','Estado',array_combine($x=['Asistencia','Ausencia justificada','Ausencia no justificada'],$x));input('minutes','Minutos de formación efectiva',0,'number',true);echo '</div>';area('note','Observaciones');end_form('Guardar / corregir jornada');}echo '</section>';
 }
 
 
@@ -1164,7 +1164,7 @@ function ga_geo_overview(array $d,string $cid,string $gid,array $links,array $st
 function ga_record_change(array &$d,string $cid,string $sid,array $before,array $after,string $source):void{
  $keys=['company','site','tutor'];$old=[];$new=[];foreach($keys as $k){$old[$k]=(string)($before[$k]??'');$new[$k]=(string)($after[$k]??'');}
  if($old===$new)return;
- if($old['company']!==''&&$old['company']!==$new['company'])ga_archive_assignment_access($d,$cid,$sid,$old['company']);
+ if($old['company']!==''&&$old['company']!==$new['company']){ga_archive_assignment_access($d,$cid,$sid,$old['company']);foreach($d['attendance'][$cid][$sid]??[] as $day=>$record)if(($record['company']??'')===$old['company']&&empty($record['assignment_ended_at']))$d['attendance'][$cid][$sid][$day]['assignment_ended_at']=date(DATE_ATOM);}
  $d['group_assignment_history'][$cid][$sid][]=['at'=>date(DATE_ATOM),'actor'=>ct_owner(),'before'=>$old,'after'=>$new,'source'=>$source];
 }
 
@@ -1264,7 +1264,7 @@ function fc_student_ui(array $d,string $cid,string $sid,bool $ed):void{
  echo '<section class="card"><h3>Calendario individual FEOE</h3><p>'.h(count($days).' jornadas · '.number_format(array_sum($days)/60,2,',','.').' horas programadas').'</p>';
  if(!fc_read_scope($d,$cid,$sid))return;if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';fc_pattern_ui($d,$cid,$sid,$ed);fc_month_ui($d,$cid,$sid,$days);$reportMonths=[];foreach(array_unique(array_merge(array_keys($days),array_keys($rows))) as $date)if(isset($days[$date])||fc_record_visible($st,$rows[$date]??[]))$reportMonths[substr($date,0,7)]=true;ksort($reportMonths);if($reportMonths){echo '<details><summary>Partes mensuales de asistencia</summary>';foreach(array_keys($reportMonths) as $month){$query='&c='.rawurlencode($cid).'&student='.rawurlencode($sid).'&month='.rawurlencode($month);echo '<p>'.h($month).' <a class="button secondary" href="'.h('?v=fc_export'.$query).'">CSV</a> <a class="button secondary" target="_blank" rel="noopener noreferrer" href="'.h('?v=fc_print'.$query).'">Imprimir / PDF</a></p>';}echo '</details>';}
  echo '<div class="scroll"><table><thead><tr><th>Fecha</th><th>Minutos previstos</th><th>Asistencia</th></tr></thead><tbody>';
- foreach($days as $day=>$m){$r=$rows[$day]??[];$valid=($r['company']??null)===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));echo '<tr><td>'.h($day).'</td><td>'.h($m).'</td><td>'.h($valid?($r['status']??'Pendiente'):'Pendiente').'</td></tr>';}echo '</tbody></table></div>';
+ foreach($days as $day=>$m){$r=$rows[$day]??[];$valid=fc_record_visible($st,$r);echo '<tr><td>'.h($day).'</td><td>'.h($m).'</td><td>'.h($valid?($r['status']??'Pendiente'):'Pendiente').'</td></tr>';}echo '</tbody></table></div>';
  if($ed&&in_array($_SESSION['role']??'',['admin','tutor'],true)&&$cid===$d['settings']['active']){echo '<h4>Excepciones y recuperaciones</h4>';foreach($d['feoe_calendar'][$cid]['students'][$sid]['days']??[] as $day=>$r){echo '<p>'.h($day.' · '.$r['minutes'].' min · '.$r['reason']).'</p>';form_start('fc_student',['c'=>$cid,'student'=>$sid,'day'=>$day,'remove'=>'yes']);end_form('Restaurar jornada habitual');}form_start('fc_student',['c'=>$cid,'student'=>$sid]);input('day','Fecha','','date',true);input('minutes','Minutos previstos (0 = cancelar jornada)',0,'number',true);input('reason','Motivo / recuperación','','text',true);end_form('Guardar excepción individual');}fc_recovery_ui($d,$cid,$sid,$ed);echo '</section>';
 }
 
@@ -1273,20 +1273,20 @@ function fc_summary(array $d,string $cid,string $sid,string $today):array{
  $st=$d['students'][$cid][$sid]??[];$days=fc_dates($d,$cid,$sid);$r=['planned'=>array_sum($days),'target'=>(int)($d['courses'][$cid]['groups'][$st['group']??'']['hours']??0)*60,'done'=>0,'reviewed'=>0,'absent'=>0,'pending'=>0,'future'=>0,'outside'=>0];
  foreach($days as $day=>$m){
   if($day>$today){$r['future']+=$m;continue;}
-  $a=$d['attendance'][$cid][$sid][$day]??[];if(!fc_record_visible($st,$a)||!in_array($a['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true)){$r['pending']+=$m;continue;}
+  $a=$d['attendance'][$cid][$sid][$day]??[];if(fc_previous_record($st,$a))continue;if(!fc_record_visible($st,$a)||!in_array($a['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true)){$r['pending']+=$m;continue;}
   $actual=max(0,(int)($a['minutes']??0));$r['done']+=$actual;if(!empty($a['reviewed']))$r['reviewed']+=$actual;$r['absent']+=max(0,$m-$actual);
  }
  foreach($d['attendance'][$cid][$sid]??[] as $day=>$a)if(!isset($days[$day])&&$day<=$today&&fc_record_visible($st,$a))$r['outside']+=max(0,(int)($a['minutes']??0));
- $r['remaining']=max(0,$r['target']-$r['done']);$r['shortfall']=max(0,$r['target']-$r['planned']);$r['risk']=max(0,$r['target']-$r['done']-$r['pending']-$r['future']);return $r;
+ $center=in_array($_SESSION['role']??'',['admin','tutor'],true);$prev=$center?fc_previous_totals($d,$cid,$sid,$today):['reviewed'=>0,'pending'=>0];$r['previous_reviewed']=$prev['reviewed'];$r['previous_pending']=$prev['pending'];$r['current_done']=$r['done'];$r['done']+=$prev['reviewed'];$r['reviewed']+=$prev['reviewed'];$r['remaining']=max(0,$r['target']-$r['done']);$r['shortfall']=max(0,$r['target']-$r['planned']);$r['risk']=max(0,$r['target']-$r['done']-$r['pending']-$r['future']);return $r;
 }
 function fc_record_visible(array $st,array $r):bool{
- return !empty($st['company'])&&($r['company']??null)===$st['company']&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));
+ return !empty($st['company'])&&!fc_previous_record($st,$r)&&($r['company']??null)===$st['company']&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));
 }
 function fc_h(int $m):string{return number_format($m/60,2,',','.').' h';}
 function fc_month_ui(array $d,string $cid,string $sid,array $days):void{
  $st=$d['students'][$cid][$sid];$today=date('Y-m-d');$r=fc_summary($d,$cid,$sid,$today);
- echo '<div class="metrics fc-metrics">';foreach(['Objetivo del grupo'=>'target','Horas programadas'=>'planned','Realizadas en calendario'=>'done','Revisadas'=>'reviewed','Ausencias / tiempo no realizado'=>'absent','Vencidas sin registrar'=>'pending','Jornadas futuras'=>'future','Pendientes del objetivo'=>'remaining'] as $label=>$key)panel_metric($label,fc_h($r[$key]));echo '</div>';
- if($r['target']>0&&$r['shortfall']>0)echo '<p class="notice">Faltan '.h(fc_h($r['shortfall'])).' en la planificación para alcanzar el objetivo del grupo.</p>';
+ echo '<div class="metrics fc-metrics">';foreach(['Objetivo del grupo'=>'target','Horas programadas'=>'planned','Realizadas en calendario actual'=>'current_done','Revisadas'=>'reviewed','Ausencias / tiempo no realizado'=>'absent','Vencidas sin registrar'=>'pending','Jornadas futuras'=>'future','Pendientes del objetivo'=>'remaining'] as $label=>$key)panel_metric($label,fc_h($r[$key]));echo '</div>';
+ if(in_array($_SESSION['role']??'',['admin','tutor'],true)){echo '<p>Horas anteriores revisadas: '.h(fc_h($r['previous_reviewed'])).' · Anteriores pendientes de revisión: '.h(fc_h($r['previous_pending'])).' · Acumuladas computables: '.h(fc_h($r['done'])).'</p>';fc_previous_ui($d,$cid,$sid);}if($r['target']>0&&$r['shortfall']>0)echo '<p class="notice">Faltan '.h(fc_h($r['shortfall'])).' en la planificación para alcanzar el objetivo del grupo.</p>';
  if($r['target']>0&&$r['risk']>0)echo '<p class="notice">Desviación estimada: '.h(fc_h($r['risk'])).' no cubiertas aun si se realizan todas las horas pendientes de registrar y futuras. Revise posibles recuperaciones.</p>';
  if($r['outside'])echo '<p class="notice">Hay '.h(fc_h($r['outside'])).' registradas fuera del calendario actual. Se conservan en el historial; requieren revisión y no se suman automáticamente al objetivo.</p>';
  if(!$days)return;
@@ -1515,4 +1515,20 @@ function fc_pattern_ui(array $d,string $cid,string $sid,bool $ed):void{
  if($can){echo '<p>La planificación particular sustituye el periodo y la semana del grupo para este alumno. Los días no lectivos y excepciones fechadas mantienen prioridad. Los registros de asistencia no se eliminan.</p>';form_start('fc_pattern',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';input('start','Inicio individual',$p['start'],'date',true);input('end','Finalización individual',$p['end'],'date',true);foreach($labels as $i=>$label)input('w'.($i+1),$label.' (minutos)',(int)($p['week'][$i+1]??0),'number',true);echo '</div>';input('reason','Motivo / acuerdo de horario','','text',true);end_form('Guardar planificación particular');
  if($p['custom']){form_start('fc_pattern',['c'=>$cid,'student'=>$sid,'remove'=>'yes']);input('reason','Motivo de restauración','','text',true);end_form('Volver a la planificación del grupo');}}
  echo '</details>';
+}
+
+function fc_previous_ui(array $d,string $cid,string $sid):void{
+ if(!in_array($_SESSION['role']??'',['admin','tutor'],true)||!at_scope($d,$cid,$sid))return;
+ $st=$d['students'][$cid][$sid];$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>fc_previous_record($st,$r));if(!$rows)return;ksort($rows);
+ $ed=$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
+ echo '<details><summary>Asistencias de asignaciones anteriores (solo centro)</summary><div class="scroll"><table><thead><tr><th>Fecha</th><th>Empresa</th><th>Estado</th><th>Minutos</th><th>Revisión</th></tr></thead><tbody>';
+ foreach($rows as $day=>$r){$mid=master_id($r['company']);echo '<tr><td>'.h($day).'</td><td>'.h($d['companies'][$mid]['name']??$mid).'</td><td>'.h($r['status']??'').'</td><td>'.h($r['minutes']??0).'</td><td>'.(!empty($r['reviewed'])?'Revisada':'Pendiente');if($ed&&empty($r['reviewed'])){form_start('fc_previous_review',['c'=>$cid,'student'=>$sid,'day'=>$day]);input('reason','Evidencia de la revisión','','text',true);end_form('Validar registro histórico');}echo '</td></tr>';}echo '</tbody></table></div></details>';
+}
+function fc_previous_review(array &$d):string{
+ $cid=field('c');$sid=field('student');$day=field('day');$role=$_SESSION['role']??'';
+ if(!in_array($role,['admin','tutor'],true)||$cid!==$d['settings']['active']||!at_scope($d,$cid,$sid))fail('Revisión no autorizada',403);editable($d,$cid);
+ $st=$d['students'][$cid][$sid];$r=$d['attendance'][$cid][$sid][$day]??null;$note=field('reason',1000);
+ if(!$r||!fc_previous_record($st,$r)||!empty($r['reviewed'])||!$note||!fc_valid_date($day)||$day>date('Y-m-d'))fail('Registro histórico no disponible o sin evidencia',409);
+ $d['attendance_history'][$cid][$sid][$day][]=$r;$r['reviewed']=true;$r['reviewed_at']=date(DATE_ATOM);$r['reviewed_by']=ct_owner();$r['review_note']=$note;$r['assignment_ended_at']=$r['assignment_ended_at']??date(DATE_ATOM);$d['attendance'][$cid][$sid][$day]=$r;audit($d,'Asistencia histórica revisada',$cid,$r['company']);
+ return $role==='admin'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($st['group']).'&student='.rawurlencode($sid):panel_url('teacher',$cid,'students',$st['group']).'&sid='.rawurlencode($sid);
 }

@@ -146,3 +146,10 @@ rc_check(fc_minutes($d,$c,'A01','2027-01-16')===240,'Excepcion fechada prevalece
 rc_check((fc_dates($d,$c,'A01')['2027-01-19']??0)===300,'Periodo particular se extiende mas alla del grupo');
 rc_check(fc_period_valid($c,'2027-01-01','2027-08-31')&&!fc_period_valid($c,'2027-01-01','2027-09-01'),'Limites del curso individual');
 unset($d['feoe_calendar'][$c]['students']['A01']['pattern']);rc_check(!fc_pattern($d,$c,'A01')['custom'],'Restauracion del patron heredado');
+
+$_SESSION=['role'=>'admin'];$d['attendance'][$c]['A01']['2027-01-08']=['company'=>'old-company','status'=>'Asistencia','minutes'=>180,'reviewed'=>true];
+$d['attendance'][$c]['A01']['2027-01-11']=['company'=>'old-company','status'=>'Asistencia','minutes'=>120,'reviewed'=>false];
+$old=fc_previous_totals($d,$c,'A01','2027-01-12');rc_check($old['reviewed']===180&&$old['pending']===120,'Horas anteriores separadas por revision');
+$sum=fc_summary($d,$c,'A01','2027-01-12');rc_check($sum['previous_reviewed']===180&&$sum['done']===$sum['current_done']+180,'Horas anteriores revisadas computan una vez');
+$_SESSION=['role'=>'company'];$sum=fc_summary($d,$c,'A01','2027-01-12');rc_check($sum['previous_reviewed']===0&&$sum['previous_pending']===0,'Empresa no recibe totales historicos');
+$_SESSION=['role'=>'admin'];rc_check(!fc_record_visible(['company'=>'old-company'],['company'=>'old-company','assignment_ended_at'=>'2027-01-12']),'Retorno a empresa anterior no reactiva asistencia archivada');
