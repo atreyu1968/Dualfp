@@ -93,3 +93,10 @@ $_SESSION=['role'=>'admin'];$report=fc_report_rows($d,$c,'A01','2027-01','2027-0
 rc_check(count(array_filter($report,fn($row)=>str_contains($row[4]??'','Fuera del calendario actual')))===1,'Parte conserva asistencia historica separada');
 $_SESSION=['role'=>'company','company'=>master_id($e)];rc_check(fc_read_scope($d,$c,'A01'),'Empresa consulta alumno propio');
 $_SESSION=['role'=>'company','company'=>'unknown'];rc_check(!fc_read_scope($d,$c,'A01'),'Empresa ajena no descarga asistencia');
+
+rc_check(fc_alert_scope($d,$c,$d['students'][$c]['A01'],'company',['company'=>master_id($e)]),'Aviso de empresa propio');
+rc_check(!fc_alert_scope($d,$c,$d['students'][$c]['A01'],'company',['company'=>'unknown']),'Aviso empresa ajena excluido');
+rc_check(!fc_pending_days($d,$c,'A01','2027-01-08'),'No avisa jornada del dia ni dias excluidos');
+rc_check(isset(fc_pending_days($d,$c,'A01','2027-01-12')['2027-01-11']),'Aviso jornada vencida sin asistencia');
+rc_check(fc_recovery_current($d['students'][$c]['A01'],['company'=>$e,'tutor'=>$d['students'][$c]['A01']['tutor']??'','group'=>'g1']),'Recuperacion vinculada a asignacion');
+rc_check(!fc_recovery_current($d['students'][$c]['A01'],['company'=>'otro','tutor'=>'','group'=>'g1']),'Recuperacion anterior no se reactiva');

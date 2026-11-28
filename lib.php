@@ -259,3 +259,40 @@ function common_doc_access(array $d,array $doc):bool{
  foreach($d['students'][$cid]??[] as $st){$lid=(string)($st['company']??'');if($lid!==''&&master_id($lid)===$mid&&isset($d['links'][$cid][$lid]))return true;}return false;
 }
 function common_doc_active(array $doc):bool{return ($doc['scope']??'')==='course_common'&&empty($doc['withdrawn'])&&!empty($doc['shared']);}
+
+function fc_valid_date(string $s):bool{return preg_match('/^\d{4}-\d{2}-\d{2}$/D',$s)===1&&checkdate((int)substr($s,5,2),(int)substr($s,8,2),(int)substr($s,0,4));}
+function fc_minutes(array $d,string $cid,string $sid,string $day):int{
+ if(!fc_valid_date($day))return 0;
+ $st=$d['students'][$cid][$sid]??null;if(!$st)return 0;
+ $g=$d['courses'][$cid]['groups'][$st['group']]??[];
+ if(isset($d['feoe_calendar'][$cid]['closed_days'][$day]))return 0;
+ $plan=$d['feoe_calendar'][$cid]['groups'][$st['group']]??[];
+ $individual=$d['feoe_calendar'][$cid]['students'][$sid]??[];
+ if(isset($individual['days'][$day]))return (int)$individual['days'][$day]['minutes'];
+ if(empty($g['start'])||empty($g['end'])||$day<$g['start']||$day>$g['end'])return 0;
+ return (int)($plan['week'][(int)date('N',strtotime($day))]??0);
+}
+function fc_dates(array $d,string $cid,string $sid):array{
+ $st=$d['students'][$cid][$sid]??[];$g=$d['courses'][$cid]['groups'][$st['group']??'']??[];$dates=[];
+ if(fc_valid_date($g['start']??'')&&fc_valid_date($g['end']??'')&&$g['start']<=$g['end']){
+  $day=$g['start'];for($i=0;$i<730&&$day<=$g['end'];$i++,$day=date('Y-m-d',strtotime($day.' +1 day')))if(($m=fc_minutes($d,$cid,$sid,$day))>0)$dates[$day]=$m;
+ }
+ foreach($d['feoe_calendar'][$cid]['students'][$sid]['days']??[] as $day=>$r)if(($m=fc_minutes($d,$cid,$sid,$day))>0)$dates[$day]=$m;ksort($dates);return $dates;
+}
+
+/* Notification helpers use explicit account context, not the web session. */
+function fc_alert_scope(array $d,string $cid,array $st,string $role,array $acc):bool{
+ $lid=(string)($st['company']??'');if($lid===''||!isset($d['links'][$cid][$lid]))return false;
+ if($role==='admin')return true;
+ if($role==='tutor')return in_array($st['group']??'', $acc['grants'][$cid]??[],true);
+ $mid=(string)($acc['company']??'');if(!in_array($role,['company','business_tutor'],true)||$mid===''||master_id($lid)!==$mid||!company_active($d,$mid))return false;
+ if($role==='company')return true;$tid=(string)($acc['business_tutor']??'');
+ return $tid!==''&&($st['tutor']??'')===$tid&&isset($d['companies'][$mid]['tutors'][$tid])&&strcasecmp((string)($d['companies'][$mid]['tutors'][$tid]['email']??''),(string)($acc['email']??''))===0;
+}
+function fc_pending_days(array $d,string $cid,string $sid,string $today):array{
+ $st=$d['students'][$cid][$sid]??[];$out=[];if(empty($st['company']))return $out;
+ foreach(fc_dates($d,$cid,$sid) as $day=>$m){if($day>=$today)continue;$r=$d['attendance'][$cid][$sid][$day]??[];if(($r['company']??null)!==$st['company']||!in_array($r['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true))$out[$day]=$m;}return $out;
+}
+function fc_recovery_current(array $st,array $r):bool{
+ return !empty($st['company'])&&($r['company']??null)===$st['company']&&($r['tutor']??'')===($st['tutor']??'')&&($r['group']??'')===($st['group']??'');
+}
