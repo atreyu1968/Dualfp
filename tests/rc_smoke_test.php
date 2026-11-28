@@ -45,4 +45,13 @@ rc_check(count(ga_company_locations($geo))===2,'Localizaciones de centros indepe
 $rev=ga_assign_revision($d,$c,$g);$d['students'][$c]['A01']['feoe_mobility']=$st['feoe_mobility'];
 rc_check($rev!==ga_assign_revision($d,$c,$g),'Revision detecta cambios de movilidad');
 rc_check(str_contains(ga_geo_destination($geo,$geo['sites']['s1']),'Guía de Isora'),'Destino empresarial localizado');
+$before=$d; $report=di_scan($d,$c);
+rc_check($before===$d,'Diagnostico de solo lectura');
+rc_check(in_array('Vinculación sin plazas',array_column($report,'type'),true),'Detecta vinculaciones antiguas sin plazas');
+$d['students'][$c]['A02']['company']='MISSING';
+rc_check(in_array('Asignación sin referencia',array_column(di_scan($d,$c),'type'),true),'Detecta asignacion sin referencia');
+$_SESSION=['role'=>'admin'];ga_record_change($d,$c,'A02',['company'=>''],['company'=>$e],'Ficha individual');
+rc_check(count($d['group_assignment_history'][$c]['A02'])===1,'Historico comun de asignaciones');
+ga_record_change($d,$c,'A02',['company'=>$e],['company'=>$e],'Ficha individual');
+rc_check(count($d['group_assignment_history'][$c]['A02'])===1,'No registra cambios inexistentes');
 echo "Prueba RC finalizada".PHP_EOL;
