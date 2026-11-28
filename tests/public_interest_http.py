@@ -54,6 +54,21 @@ with tempfile.TemporaryDirectory() as td:
    post(p,'pc_verify',token=token,campaign_optin='yes');post(a,'pc_approve',id=rid,kind='Empresa',existing='');d=db();eid=next(k for k,v in d['companies'].items() if v['emails']=='auto@example.org');check(d['campaign_permissions'][eid]['auto@example.org']['allowed'],'doble confirmación automática conserva permiso')
    settings('Aviso ficticio',public='no',reg='no');check('Enviar manifestación de interés' not in get(p,'landing').text,'portada sin formulario antiguo')
    settings('Aviso ficticio','auto',reg='yes',public='yes');page=get(p,'landing').text;check('Solicitar registro de empresa' in page and 'Enviar manifestación de interés' not in page,'registro sustituye formulario en portada');check('portal de empleo especializado' in page,'portal de empleo conservado');check(get(p,'register').status_code==200 and 'Enviar solicitud' in get(p,'register').text,'solicitud de registro accesible');
+   d=db();origin=next(iter(d['companies']));invite='a'*64
+   import hashlib
+   d['first_invites']={hashlib.sha256(invite.encode()).hexdigest():{'company':origin,'email':'invited@example.org','course':c,'expires':int(time.time())+3600,'renewal':False}}
+   (data/'data.json').write_text(json.dumps(d))
+   check('name="invite"' in get(p,'register',invite=invite).text,'registro conserva invitacion')
+   args=dict(name='Invitada',nif='B12345678',contact='Responsable',group=g,requested=2,consent='yes',invite=invite)
+   post(p,'register',expect=403,email='wrong@example.org',**args)
+   post(p,'register',email='invited@example.org',**args)
+   d=db();rid=next(k for k,v in d['registrations'].items() if v['email']=='invited@example.org')
+   check(d['registrations'][rid]['origin_company']==origin,'solicitud vinculada a empresa de origen')
+   msg=json.loads((data/'mail-test.jsonl').read_text().splitlines()[-1]);token=re.search(r'[?&]t=([a-f0-9]+)',msg['body']).group(1)
+   post(p,'verify',token=token,password=pw,repeat=pw)
+   post(a,'approve_registration',expect=409,rid=rid,existing='')
+   n=len(db()['companies']);post(a,'approve_registration',rid=rid,existing=origin)
+   check(len(db()['companies'])==n,'aprobacion reutiliza ficha sin duplicar')
    log.seek(0);errors=log.read();check(not any(x in errors for x in ('PHP Fatal error','PHP Warning','PHP Parse error')),'sin errores PHP')
   finally:srv.terminate();srv.wait(timeout=5)
 print('TOTAL',count)
