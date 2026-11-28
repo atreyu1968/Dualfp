@@ -462,3 +462,33 @@ function common_doc_panel(array $d,string $cid,bool $manage=false):void{
  if($manage){echo '<h3>Publicar o sustituir documento común</h3>';form_start('common_doc_upload',['c'=>$cid],true);$cats=common_doc_categories();select_field('category','Tipo documental',array_combine($cats,$cats));input('title','Título del documento','','text',true);area('note','Instrucciones generales');$opts=[''=>'Nueva publicación'];foreach($docs as $id=>$doc)$opts[$id]=$doc['category'].' · '.$doc['title'];select_field('replace','Sustituir versión anterior (opcional)',$opts);echo '<label>Archivo (PDF, DOCX u ODT, hasta 10 MB)<input type="file" name="file" accept=".pdf,.docx,.odt" required></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo que es documentación general, no contiene datos personales ni información reservada y puede compartirse con todas las empresas del curso.</label>';end_form('Publicar para todas las empresas');if($old){echo '<details><summary>Versiones retiradas</summary>';foreach($old as $id=>$doc)echo '<p>'.h($doc['title']??$doc['name']).' · <a href="?v=download&amp;id='.h($id).'">Descargar versión archivada</a></p>';echo '</details>';}}
  echo '</section>';
 }
+
+/* Internal record of manual GDCAN work. Never accesses the external platform. */
+function gd_status(array $d,string $cid,string $sid):array{
+ $st=$d['students'][$cid][$sid]??[];$eid=$st['company']??'';$r=$d['gd_tracking'][$cid][$sid]??[];$matches=$eid!==''&&($r['company']??null)===$eid;
+ $out=['internal'=>$eid!==''&&isset($d['links'][$cid][$eid]),'official'=>$matches&&!empty($r['official']),'convenio'=>false,'programa'=>false,'asignacion'=>false,'firmas'=>false];
+ $signed=[];foreach($d['docs']??[] as $doc){if($doc['course']!==$cid||$eid===''||$doc['company']!==$eid)continue;$key=match($doc['category']){'Convenio'=>empty($doc['student'])?'convenio':'','Plan formativo'=>($doc['student']??'')===$sid?'programa':'','Asignación individual'=>($doc['student']??'')===$sid?'asignacion':'',default=>''};if($key==='')continue;$out[$key]=true;if(in_array($doc['review_state']??'',['Firma comprobada','Validado'],true))$signed[$key]=true;}
+ $out['firmas']=isset($signed['convenio'],$signed['programa'],$signed['asignacion']);return $out;
+}
+function gd_action(array &$d):string{
+ $cid=field('c');$sid=field('sid');$st=$d['students'][$cid][$sid]??null;if(!$st)fail('Alumno inexistente',404);
+ if(($_SESSION['role']??'')!=='admin')tutor_scope($d,$cid,$st['group']);if($cid!==$d['settings']['active'])fail('Curso histórico',403);editable($d,$cid);
+ $eid=$st['company']??'';if(!$eid||!isset($d['links'][$cid][$eid]))fail('Debe existir una asignación interna');
+ $official=field('official')==='yes';$ref=field('reference',200);$note=field('note',1000);
+ if($official&&field('confirm')!=='yes')fail('Confirme que ha realizado el trámite manualmente en GDCAN');
+ $old=$d['gd_tracking'][$cid][$sid]??[];$r=['company'=>$eid,'official'=>$official,'reference'=>$ref,'note'=>$note,'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];
+ $d['gd_tracking_history'][$cid][$sid][]=['before'=>$old,'after'=>$r];$d['gd_tracking'][$cid][$sid]=$r;audit($d,'Constancia interna de tramitación GDCAN · '.ct_owner(),$cid,$eid);flash('Control interno actualizado. No se ha modificado GDCAN.');
+ return panel_url('teacher',$cid,'students',$st['group']).'&sid='.rawurlencode($sid);
+}
+function gd_panel(array $d,string $cid,string $sid,bool $ed):void{
+ $st=$d['students'][$cid][$sid]??null;if(!$st)return;tutor_scope($d,$cid,$st['group']);$s=gd_status($d,$cid,$sid);$r=$d['gd_tracking'][$cid][$sid]??[];if(($r['company']??null)!==($st['company']??''))$r=[];
+ echo '<section class="card"><div class="record-toolbar"><h2>Tramitación oficial · control interno</h2><a class="button secondary" href="https://gdcan.org/" target="_blank" rel="noopener noreferrer">Abrir GDCAN ↗</a></div><p>Aplicación privativa del Departamento de Administración y Gestión. Los trámites oficiales se realizan manualmente en GDCAN; este control no constituye acreditación oficial.</p>';
+ $labels=['internal'=>'Asignación interna','official'=>'Asignación oficial declarada por el docente','convenio'=>'Convenio incorporado','programa'=>'Programa formativo individual incorporado','asignacion'=>'Asignación individual incorporada','firmas'=>'Tres documentos revisados (firma comprobada o validados)'];$n=count(array_filter($s));echo '<progress max="6" value="'.$n.'"></progress><p>'.$n.' de 6 comprobaciones internas</p>';
+ foreach($labels as $key=>$label)echo '<p>'.($s[$key]?'✓ ':'○ ').h($label).'</p>';
+ if($ed&&$s['internal']){form_start('gd_record',['c'=>$cid,'sid'=>$sid]);echo '<label class="check"><input name="official" type="checkbox" value="yes" '.(!empty($r['official'])?'checked':'').'> Asignación oficial realizada manualmente</label>';input('reference','Referencia interna del trámite (opcional)',$r['reference']??'');area('note','Observaciones internas',$r['note']??'');echo '<label class="check"><input name="confirm" type="checkbox" value="yes"> Confirmo que, si marco la asignación oficial, he realizado el trámite en GDCAN.</label>';end_form('Guardar constancia interna');}
+ if($r)echo '<p><small>Última declaración: '.h($r['at']).'</small></p>';echo '</section>';
+}
+function gd_group_panel(array $d,string $cid,string $gid):void{
+ tutor_scope($d,$cid,$gid);echo '<section class="card"><h2>Control de expedientes del grupo</h2><p>Estado interno de los documentos importados manualmente desde GDCAN.</p><div class="scroll"><table><thead><tr><th>Alumno/a</th><th>Asignación oficial declarada</th><th>Convenio</th><th>Programa</th><th>Asignación</th><th>Revisión</th></tr></thead><tbody>';
+ foreach($d['students'][$cid]??[] as $sid=>$st){if($st['group']!==$gid)continue;$s=gd_status($d,$cid,(string)$sid);echo '<tr><td><a href="'.h(panel_url('teacher',$cid,'students',$gid).'&sid='.rawurlencode((string)$sid)).'">'.h($st['name']?:$sid).'</a></td>';foreach(['official','convenio','programa','asignacion','firmas'] as $k)echo '<td>'.($s[$k]?'✓':'Pendiente').'</td>';echo '</tr>';}echo '</tbody></table></div></section>';
+}
