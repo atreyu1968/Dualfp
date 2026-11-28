@@ -111,3 +111,5 @@ document.querySelectorAll('.location-cascade').forEach(box=>{const cat=JSON.pars
  });
  apply.addEventListener('click',()=>{if(state()!==snapshot){plan=[];apply.disabled=true;render('El listado ha cambiado. Genere una nueva propuesta.');return;}const n=plan.length;for(const x of plan){const s=sel(x.row,'company');s.value=x.company;s.dispatchEvent(new Event('change'));sel(x.row,'site').value=x.site;}plan=[];apply.disabled=true;render(n+' propuestas trasladadas al listado. Revise y confirme con Guardar todas las asignaciones.');});
 })();
+
+(function(){const q=document.getElementById('ga-geo-search');if(!q)return;const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();q.addEventListener('input',()=>document.querySelectorAll('#ga-geo-sites tbody tr').forEach(r=>r.hidden=!norm(r.textContent).includes(norm(q.value))));})();
