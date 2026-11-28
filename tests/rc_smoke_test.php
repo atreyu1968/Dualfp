@@ -153,3 +153,8 @@ $old=fc_previous_totals($d,$c,'A01','2027-01-12');rc_check($old['reviewed']===18
 $sum=fc_summary($d,$c,'A01','2027-01-12');rc_check($sum['previous_reviewed']===180&&$sum['done']===$sum['current_done']+180,'Horas anteriores revisadas computan una vez');
 $_SESSION=['role'=>'company'];$sum=fc_summary($d,$c,'A01','2027-01-12');rc_check($sum['previous_reviewed']===0&&$sum['previous_pending']===0,'Empresa no recibe totales historicos');
 $_SESSION=['role'=>'admin'];rc_check(!fc_record_visible(['company'=>'old-company'],['company'=>'old-company','assignment_ended_at'=>'2027-01-12']),'Retorno a empresa anterior no reactiva asistencia archivada');
+
+$fixture=$d;unset($fixture['directory_offers'][$c][$e]);$r=['interest'=>'yes','preferences'=>['g1'=>4],'note'=>'Inicial','revision'=>'v1'];
+ar_publish_offers($fixture,$c,$e,$r);$n=count($fixture['directory_offers'][$c][$e]);ar_publish_offers($fixture,$c,$e,$r);rc_check(count($fixture['directory_offers'][$c][$e])===$n,'Revision anual repetida no duplica ofertas');
+$r=['interest'=>'no','preferences'=>[],'note'=>'Retirada','revision'=>'v2'];ar_publish_offers($fixture,$c,$e,$r);$last=end($fixture['directory_offers'][$c][$e]);rc_check($last['requested']===0&&$last['annual_revision']==='v2','Rectificacion negativa retira oferta anual vigente');
+rc_check($fixture['links'][$c][$e]['confirmed']===$d['links'][$c][$e]['confirmed'],'Rectificacion conserva acuerdos confirmados');
