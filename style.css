@@ -144,3 +144,30 @@ tr.needs-reactivation>td{background:#dbeafe!important;color:#1e40af}tr.needs-rea
 
 /* Company portal — compact, light navigation and teal accents. */
 .role-company .sidebar{background:#f4f8fa;color:#173b55;border-right:1px solid #d5e0e6}.role-company .sidebar nav a{color:#173b55}.role-company .sidebar nav a.selected{background:#007d83;color:white}.role-company .sidebar nav a:hover:not(.selected){background:#e5eff2}.role-company .sidebrand,.role-company .side-role,.role-company .sidebottom a{color:#173b55}.role-company .side-role{background:#e4eff2}.role-company .navlabel{color:#55717e}.company-workspace .portal-grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:10px;align-items:start}.company-workspace .portal-task{padding:7px 0;border-bottom:1px solid #e1e8ed}.company-workspace .portal-profile strong{display:block;overflow-wrap:anywhere}.company-workspace .metrics .metric{background:#f0f8f8;border-top:0;border-left:3px solid #007d83}.company-workspace .metrics .metric:nth-child(3){background:#fffaf0;border-left-color:#c49b4f}.company-workspace .record-toolbar a{font-size:12px}.company-workspace table{min-width:0}.company-workspace .scroll table{min-width:480px}@media(max-width:850px){.company-workspace .portal-grid{grid-template-columns:1fr}}
+
+/* Public access and registration — compact institutional onboarding. */
+.public-ui .access-layout{display:grid;grid-template-columns:minmax(260px,.78fr) minmax(0,1.52fr);align-items:start;gap:clamp(20px,3vw,48px);max-width:1450px;margin:0 auto;padding:clamp(20px,3vw,40px);min-height:calc(100vh - 125px);background:linear-gradient(125deg,#f6fafb 0%,#edf6f6 45%,#f8fafc 100%)}
+.public-ui .access-intro{padding:16px 0;min-width:0}.public-ui .access-intro .eyebrow{display:inline-block;color:#09685e;background:#d9eeec;border-radius:20px;padding:6px 12px;letter-spacing:.7px;font-size:11px}
+.public-ui .access-intro h1{font-size:clamp(30px,3.2vw,47px);letter-spacing:-.04em;margin:15px 0 12px;line-height:1.08;color:#102e3e}
+.public-ui .access-intro h1:after{content:"";display:block;width:52px;height:4px;border-radius:5px;background:#087b69;margin-top:16px}
+.public-ui .access-intro>p:not(.eyebrow){font-size:15px;line-height:1.55;margin:14px 0}
+.public-ui .access-benefit{margin:10px 0;padding:12px 15px 12px 18px;background:#e2f1f0;border-left:3px solid #269d89;border-radius:9px}
+.public-ui .access-benefit strong{display:block;color:#123b42;font-size:15px;margin-bottom:3px}.public-ui .access-benefit small{font-size:13px;line-height:1.4;color:#34535c}.public-ui .access-benefit a{display:inline-block;margin-top:5px;font-weight:650;font-size:12px}
+.public-ui .access-contact{font-size:12px!important;overflow-wrap:anywhere}
+.public-ui .access-card{padding:20px 24px;margin:0;border:1px solid #dce6ea;border-radius:14px;background:white;box-shadow:0 12px 30px #153b4a12;min-width:0}
+.public-ui .access-card h2{font-size:26px;letter-spacing:-.6px;margin:4px 0 5px;color:#102e3e}.public-ui .access-card .eyebrow{font-size:10px;margin:0 0 4px;letter-spacing:1px}
+.public-ui .access-subtitle{font-size:13px;color:#516976;margin:0 0 12px}
+.public-ui .access-card label{margin:4px 0;font-size:12px;line-height:1.35}.public-ui .access-card input:not([type=checkbox]):not([type=hidden]),.public-ui .access-card select,.public-ui .access-card textarea{font-size:13px;padding:6px 9px;margin-top:3px;min-height:34px;border-radius:6px;border-color:#b9c9d1}
+.public-ui .access-card .fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 16px}
+.public-ui .access-card .location-cascade .fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px}.public-ui .access-card .location-cascade small{font-size:10px;line-height:1.3}
+.public-ui .access-card .check{gap:7px;align-items:flex-start;font-weight:400;font-size:12px;margin:8px 0}.public-ui .access-card .check input{width:15px;height:15px;margin:1px 0 0}
+.public-ui .access-card details{padding:6px 0;font-size:12px}.public-ui .access-card details .pre{max-height:230px;overflow:auto}
+.public-ui .access-card button{padding:9px 16px;border-radius:7px;font-size:13px;margin:4px 0;background:#087b69;color:white}
+.public-ui .access-info{background:#eaf5f4;border-left:3px solid #269d89;border-radius:6px;padding:8px 10px;font-size:12px;color:#234b53;line-height:1.4;margin:8px 0}
+.public-ui .access-bottom{font-size:13px;border-top:1px solid #e1eaec;margin-top:12px;padding-top:10px}.public-ui .access-bottom a{font-weight:700}
+.public-ui .access-layout:not(.registration-layout){max-width:1100px;grid-template-columns:minmax(260px,1fr) minmax(0,1fr);align-items:center}
+.public-ui .access-layout.access-single{display:flex;justify-content:center;align-items:center;max-width:none}.public-ui .access-single .access-card{width:min(100%,520px)}
+.public-ui #interes>.two{gap:clamp(20px,3vw,42px);align-items:start}.public-ui #interes .card{padding:20px 24px}.public-ui #interes .fields{gap:5px 14px}.public-ui #interes label{margin:4px 0;font-size:12px}.public-ui #interes input:not([type=checkbox]):not([type=hidden]),.public-ui #interes select,.public-ui #interes textarea{font-size:13px;padding:6px 9px;margin-top:3px}
+@media(min-width:1000px){.public-ui .registration-layout{grid-template-columns:minmax(300px,.8fr) minmax(0,1.6fr)}}
+@media(max-width:850px){.public-ui .access-layout,.public-ui .access-layout:not(.registration-layout){grid-template-columns:1fr;padding:18px;gap:10px}.public-ui .access-intro{padding:0}.public-ui .access-intro h1{font-size:30px}.public-ui .access-intro .access-benefit{display:none}.public-ui .access-card{padding:16px}.public-ui .access-contact{margin:6px 0!important}}
+@media(max-width:480px){.public-ui .access-card .fields,.public-ui .access-card .location-cascade .fields{grid-template-columns:1fr}.public-ui .access-layout{padding:10px}.public-ui .access-card h2{font-size:23px}}
