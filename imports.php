@@ -11,19 +11,19 @@ function imp_nif(string $s): string {return strtoupper(preg_replace('/[^a-zA-Z0-
 function imp_index_add(array &$idx,string $id,array $e): void {
  $n=imp_nif($e['nif']??'');if($n!=='')$idx['nif'][$n][$id]=true;
  $name=imp_norm($e['name']??'');$zone=imp_norm($e['zone']??'');if($name!==''){$idx['name'][$name][$id]=true;if($zone!=='')$idx['zone'][$name.'|'.$zone][$id]=true;else $idx['nozone'][$name][$id]=true;}
- foreach(imp_mail($e['emails']??'') as $mail)$idx['mail'][$mail][$id]=true;
+ $trade=imp_norm($e['trade_name']??'');if($trade!=='')$idx['trade'][$trade][$id]=true;foreach(imp_mail($e['emails']??'') as $mail)$idx['mail'][$mail][$id]=true;
 }
-function imp_index(array $companies): array {$idx=['nif'=>[],'name'=>[],'zone'=>[],'nozone'=>[],'mail'=>[]];foreach($companies as $id=>$e)imp_index_add($idx,(string)$id,$e);return $idx;}
+function imp_index(array $companies): array {$idx=['nif'=>[],'name'=>[],'zone'=>[],'nozone'=>[],'mail'=>[],'trade'=>[]];foreach($companies as $id=>$e)imp_index_add($idx,(string)$id,$e);return $idx;}
 function imp_matches(array $idx,array $e): array {
  $ids=[];$n=imp_nif($e['nif']??'');$name=imp_norm($e['name']??'');$zone=imp_norm($e['zone']??'');
  if($n!=='')$ids+=$idx['nif'][$n]??[];
  $ids+=$zone!==''?($idx['zone'][$name.'|'.$zone]??[]):($idx['name'][$name]??[]);
  // Same name with missing locality on either record merits review, not silent creation.
  if($zone!=='')$ids+=$idx['nozone'][$name]??[];
- foreach(imp_mail($e['emails']??'') as $mail)$ids+=$idx['mail'][$mail]??[];
+ $trade=imp_norm($e['trade_name']??'');if($trade!=='')$ids+=$idx['trade'][$trade]??[];$ids+=$idx['trade'][$name]??[];if($trade!=='')$ids+=$idx['name'][$trade]??[];foreach(imp_mail($e['emails']??'') as $mail)$ids+=$idx['mail'][$mail]??[];
  return array_keys($ids);
 }
-function imp_headers(): array {return ['name'=>'Empresa','nif'=>'NIF','zone'=>'Localidad','address'=>'Domicilio','sector'=>'Sector','contact'=>'Responsable','emails'=>'Correo','phone'=>'Teléfono','kind'=>'Tipo','website'=>'Web','map'=>'Mapa','route'=>'Cómo llegar','sites_json'=>'Centros de trabajo JSON','location_source'=>'Fuente principal','location_note'=>'Observación de ubicación'];}
+function imp_headers(): array {return ['name'=>'Razón social','trade_name'=>'Nombre comercial','nif'=>'NIF','zone'=>'Localidad','address'=>'Domicilio','sector'=>'Sector','contact'=>'Responsable','emails'=>'Correo','phone'=>'Teléfono','kind'=>'Tipo','website'=>'Web','map'=>'Mapa','route'=>'Cómo llegar','sites_json'=>'Centros de trabajo JSON','location_source'=>'Fuente principal','location_note'=>'Observación de ubicación'];}
 function imp_profile(array $raw): array {
  $e=[];foreach(imp_headers() as $k=>$label){if($k==='sites_json')continue;$s=trim((string)($raw[$k]??''));$max=in_array($k,['map','route','location_source'],true)?1000:500;if(strlen($s)>$max)throw new InvalidArgumentException($label.': máximo '.$max.' bytes.');if(preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/',$s))throw new InvalidArgumentException($label.': caracteres no válidos.');$e[$k]=$s;}
  if($e['name']==='')throw new InvalidArgumentException('Nombre de empresa obligatorio.');
@@ -46,7 +46,7 @@ function imp_parse(string $data): array {
  $data=preg_replace('/^\xEF\xBB\xBF/','',$data)??$data;
  if(!preg_match('//u',$data)){$data=iconv('Windows-1252','UTF-8',$data);if($data===false)throw new InvalidArgumentException('Codificación no válida. Guarde en UTF-8.');}
  if(str_contains($data,"\0"))throw new InvalidArgumentException('Formato no válido. Use CSV o TSV de texto, no XLSX.');
- $aliases=['empresa'=>'name','nombre'=>'name','razon social'=>'name','name'=>'name','nif'=>'nif','cif'=>'nif','localidad'=>'zone','municipio'=>'zone','zona'=>'zone','zone'=>'zone','domicilio'=>'address','direccion'=>'address','address'=>'address','sector'=>'sector','actividad'=>'sector','responsable'=>'contact','contacto'=>'contact','contact'=>'contact','correo'=>'emails','correos'=>'emails','email'=>'emails','e mail'=>'emails','correo electronico'=>'emails','emails'=>'emails','telefono'=>'phone','phone'=>'phone','tipo'=>'kind','kind'=>'kind','web'=>'website','website'=>'website','pagina web'=>'website','url web'=>'website','mapa'=>'map','map'=>'map','como llegar'=>'route','route'=>'route','ruta'=>'route','fuente principal'=>'location_source','observacion de ubicacion'=>'location_note','centros de trabajo json'=>'sites_json','centros json'=>'sites_json'];
+ $aliases=['empresa'=>'name','nombre'=>'name','razon social'=>'name','name'=>'name','nombre comercial'=>'trade_name','marca comercial'=>'trade_name','trade name'=>'trade_name','trade_name'=>'trade_name','nif'=>'nif','cif'=>'nif','localidad'=>'zone','municipio'=>'zone','zona'=>'zone','zone'=>'zone','domicilio'=>'address','direccion'=>'address','address'=>'address','sector'=>'sector','actividad'=>'sector','responsable'=>'contact','contacto'=>'contact','contact'=>'contact','correo'=>'emails','correos'=>'emails','email'=>'emails','e mail'=>'emails','correo electronico'=>'emails','emails'=>'emails','telefono'=>'phone','phone'=>'phone','tipo'=>'kind','kind'=>'kind','web'=>'website','website'=>'website','pagina web'=>'website','url web'=>'website','mapa'=>'map','map'=>'map','como llegar'=>'route','route'=>'route','ruta'=>'route','fuente principal'=>'location_source','observacion de ubicacion'=>'location_note','centros de trabajo json'=>'sites_json','centros json'=>'sites_json'];
  $f=fopen('php://temp','r+');fwrite($f,$data);rewind($f);$best=[];$delimiter=';';$score=-1;
  foreach(["\t",';',','] as $del){rewind($f);$header=fgetcsv($f,0,$del,'"','');$map=array_map(fn($x)=>$aliases[imp_norm((string)$x)]??'', $header?:[]);$s=count(array_filter($map));if(in_array('name',$map,true)&&$s>$score){$score=$s;$best=$map;$delimiter=$del;}}
  if($score<1)throw new InvalidArgumentException('Cabecera no reconocida. Incluya la columna Empresa o Razón social.');
@@ -61,7 +61,7 @@ function imp_parse(string $data): array {
 }
 function imp_link(string $group): array {return ['status'=>'Identificada','requested'=>0,'confirmed'=>0,'group'=>$group,'notes'=>'','next'=>'','history'=>[],'snapshot'=>null];}
 function imp_enrichment(array $old,array $new):array{
- $patch=[];foreach(['website','address','map','route','location_source','location_note'] as $k)if(empty($old[$k])&&!empty($new[$k]))$patch[$k]=$new[$k];
+ $patch=[];foreach(['trade_name','website','address','map','route','location_source','location_note'] as $k)if(empty($old[$k])&&!empty($new[$k]))$patch[$k]=$new[$k];
  $known=[];foreach($old['sites']??[] as $id=>$s)$known[imp_norm($s['name'])][]=$id;
  foreach($new['sites']??[] as $id=>$s){$key=imp_norm($s['name']);$matches=$known[$key]??[];
   if(!$matches){if(!isset($old['sites'][$id])){$patch['sites'][$id]=$s;$known[$key]=[$id];}continue;}
@@ -74,7 +74,7 @@ function imp_enrichment(array $old,array $new):array{
  return $patch;
 }
 function imp_merge_enrichment(array &$old,array $patch):void{
- foreach(['website','address','map','route','location_source','location_note'] as $k)if(isset($patch[$k]))$old[$k]=$patch[$k];
+ foreach(['trade_name','website','address','map','route','location_source','location_note'] as $k)if(isset($patch[$k]))$old[$k]=$patch[$k];
  foreach($patch['site_updates']??[] as $sid=>$fields)foreach($fields as $k=>$v)$old['sites'][$sid][$k]=$v;
  foreach($patch['sites']??[] as $id=>$s)if(!isset($old['sites'][$id]))$old['sites'][$id]=$s;
 }
