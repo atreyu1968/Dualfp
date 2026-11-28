@@ -1003,12 +1003,16 @@ function mg_reason(array $d,string $cid,string $id,array $l):string{
 function mg_action(string $action,array &$d,string $dir):string{
  require_admin();$cid=field('c');if($cid!==$d['settings']['active'])fail('Solo se permite migrar el curso activo',403);editable($d,$cid);if(field('confirm')!=='yes')fail('Confirme la operación');
  $id=field('e');$back='?v=migration&c='.rawurlencode($cid);
- if($action==='mg_move'){
+ if($action==='mg_move'||$action==='mg_bulk'){
+  $ids=$action==='mg_bulk'?array_keys(array_filter($d['links'][$cid]??[],fn($l,$key)=>mg_reason($d,$cid,(string)$key,$l)==='',ARRAY_FILTER_USE_BOTH)):[$id];
+  if(!$ids)fail('No hay vinculaciones aptas para convertir');
+  foreach($ids as $id){$id=(string)$id;
   $l=$d['links'][$cid][$id]??null;if(!$l||mg_reason($d,$cid,$id,$l)!=='')fail('Vinculación no apta para migración',409);
   $mid=master_id($id);$gid=$l['group'];$oid=uid();$rid=uid();$at=date(DATE_ATOM);
   $offer=['group_interest'=>$gid,'requested'=>max(0,(int)($l['requested']??0)),'source'=>'Migración de vinculación antigua','note'=>'','at'=>$at,'migration'=>$rid];
   $d['migration_archive'][$cid][$rid]=['link_id'=>$id,'link'=>$l,'master'=>$mid,'offer_id'=>$oid,'offer'=>$offer,'at'=>$at,'actor'=>ct_owner(),'state'=>'Migrada'];
   $d['directory_offers'][$cid][$mid][$oid]=$offer;unset($d['links'][$cid][$id]);audit($d,'Migración reversible · '.$rid,$cid,$mid);
+  }flash(count($ids).' vinculaciones convertidas en ofertas sin eliminar fichas ni historial.');
  }elseif($action==='mg_restore'){
   $r=$d['migration_archive'][$cid][$id]??null;if(!$r||$r['state']!=='Migrada')fail('Registro no disponible');
   $mid=$r['master'];$lid=$r['link_id'];$gid=$r['link']['group'];$oid=$r['offer_id'];
@@ -1021,7 +1025,7 @@ function mg_action(string $action,array &$d,string $dir):string{
 }
 function mg_ui(array $d,string $cid):void{
  require_admin();course($d,$cid);$ed=$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
- echo '<div class="workspace"><h1>Consolidación de vinculaciones antiguas</h1><p>Diagnóstico sin modificaciones automáticas. Solo se convierten vinculaciones sin plazas confirmadas, asignaciones ni referencias conocidas. Los cursos cerrados permanecen intactos.</p><section class="card"><table><thead><tr><th>Empresa</th><th>Grupo</th><th>Diagnóstico</th><th>Operación</th></tr></thead><tbody>';
+ echo '<div class="workspace"><h1>Consolidación de vinculaciones antiguas</h1><p>Diagnóstico sin modificaciones automáticas. Solo se convierten vinculaciones sin plazas confirmadas, asignaciones ni referencias conocidas. Los cursos cerrados permanecen intactos.</p>';if($ed){$eligible=count(array_filter($d['links'][$cid]??[],fn($l,$id)=>mg_reason($d,$cid,(string)$id,$l)==='',ARRAY_FILTER_USE_BOTH));echo '<section class="card"><h2>Conversión masiva segura</h2><p>'.h($eligible).' vínculos aptos. Los registros con referencias se conservan para revisión.</p>';if($eligible){form_start('mg_bulk',['c'=>$cid]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo convertir todos los vínculos aptos en ofertas independientes</label>';end_form('Convertir todos los aptos');}echo '</section>';}echo '<section class="card"><table><thead><tr><th>Empresa</th><th>Grupo</th><th>Diagnóstico</th><th>Operación</th></tr></thead><tbody>';
  foreach($d['links'][$cid]??[] as $id=>$l){$why=mg_reason($d,$cid,(string)$id,$l);if((int)($l['confirmed']??0)>0)continue;echo '<tr><td>'.h($d['companies'][master_id((string)$id)]['name']??$id).'</td><td>'.h($d['courses'][$cid]['groups'][$l['group']]['name']??$l['group']).'</td><td>'.h($why?:'Apta para revisión y conversión').'</td><td>';if($ed&&!$why){form_start('mg_move',['c'=>$cid,'e'=>$id]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Revisada</label>';end_form('Convertir en oferta');}echo '</td></tr>';}
  echo '</tbody></table></section><section class="card"><h2>Histórico de conversiones</h2>';foreach($d['migration_archive'][$cid]??[] as $id=>$r){echo '<p>'.h(($d['companies'][$r['master']]['name']??$r['master']).' · '.$r['state'].' · '.$r['at']).'</p>';if($ed&&$r['state']==='Migrada'){form_start('mg_restore',['c'=>$cid,'e'=>$id]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Restaurar vínculo original si no hay cambios posteriores</label>';end_form('Restaurar');}}echo '</section></div>';
 }
