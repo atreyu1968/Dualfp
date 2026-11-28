@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as td:
    def db():return json.loads((data/'data.json').read_text())
    def get(s,v,**kw):return s.get(base,params={'v':v,**kw},timeout=10)
    def post(s,action,expect=200,**kw):
-    csrf=BeautifulSoup(get(s,'login').text,'html.parser').select_one('input[name=csrf]')['value'];r=s.post(base,data={'action':action,'csrf':csrf,**kw},timeout=10);check(r.status_code==expect,action+' HTTP '+str(expect)+' recibido '+str(r.status_code)+' '+BeautifulSoup(r.text,'html.parser').get_text(' ',strip=True)[:350]);return r
+    csrf=BeautifulSoup(get(s,'login').text,'html.parser').select_one('input[name=csrf]')['value'];r=s.post(base,data={'action':action,'csrf':csrf,**kw},timeout=10);check(r.status_code==expect,action+' HTTP '+str(expect)+((' recibido '+str(r.status_code)+' '+BeautifulSoup(r.text,'html.parser').get_text(' ',strip=True)[:350]) if r.status_code!=expect else ''));return r
    post(a,'login',email='admin@example.org',password=pw)
    d=db();e1,e2=list(d['companies'])[:2]
    d['courses'][c]['groups']['g2']=dict(d['courses'][c]['groups'][g],name='Grupo reservado')
@@ -92,6 +92,38 @@ with tempfile.TemporaryDirectory() as td:
    post(sessions['teacher'],'fc_closed',expect=403,c=c,day=day,reason='No autorizado')
    post(sessions['teacher'],'fc_student',expect=403,c=c,student='A02',day=day,minutes=0,reason='No autorizado')
    post(bt,'fc_student',expect=403,c=c,student='A01',day=day,minutes=0,reason='No autorizado')
+   # E5: valid PDF headers and controlled fixtures; no real certificates or people.
+   pdf=b'%PDF-1.4\n% Fictitious document for HTTP test\n%%EOF\n'
+   pdfid, badpdf, cv1, cv2, cvprivate = [ch*24 for ch in '12345']
+   d=db()
+   for fid in [pdfid,badpdf]:
+    d['docs'][fid]=doc(e1,'A01','PLAN_FICTICIO.pdf')
+    d['docs'][fid].update(sha256=hashlib.sha256(pdf).hexdigest(),size=len(pdf))
+   for fid in [pdfid,cv1,cv2,cvprivate]:(data/'files'/fid).write_bytes(pdf)
+   (data/'files'/badpdf).write_bytes(pdf+b'changed')
+   def agreement(ref,shared):
+    return {'start':'2026-09-01','end':'2027-08-31','reference':ref,'kind':'Convenio','previous':'','verified':True,'shared':shared,'name':'CONVENIO_FICTICIO.pdf','sha256':hashlib.sha256(pdf).hexdigest(),'size':len(pdf),'at':'2026-09-01T10:00:00+00:00','actor':'admin','note':''}
+   d['agreements']={e1:{cv1:agreement('Convenio propio',True),cvprivate:agreement('Convenio interno',False)},e2:{cv2:agreement('Convenio ajeno',True)}}
+   (data/'data.json').write_text(json.dumps(d))
+   for role,s in [('admin',a),('teacher',sessions['teacher']),('company',sessions['company'])]:
+    r=get(s,'cv_download',e=e1,id=cv1);check(r.status_code==200 and r.content==pdf,role+' convenio propio descargable')
+   check(get(sessions['company'],'cv_download',e=e2,id=cv2).status_code==403,'empresa no descarga convenio ajeno')
+   check(get(sessions['company'],'cv_download',e=e1,id=cvprivate).status_code==403,'empresa no descarga convenio interno')
+   check(get(bt,'cv_download',e=e1,id=cv1).status_code==403,'tutor empresarial sin permiso de convenio')
+   fields={'c':c,'signers[]':'bt','paper':'yes','note':'Prueba ficticia'}
+   post(a,'pf_create',expect=409,doc=badpdf,**fields)
+   post(a,'pf_create',doc=pdfid,**fields)
+   d=db();pid=next(k for k,v in d['signature_requests'].items() if v['doc']==pdfid)
+   check(d['signature_requests'][pid]['original_hash']==hashlib.sha256(pdf).hexdigest(),'circuito conserva huella original')
+   r=get(bt,'pf_download',request=pid);check(r.status_code==200 and r.content==pdf,'tutor firmante descarga original')
+   check(get(sessions['company'],'pf_download',request=pid).status_code==403,'empresa no firmante no descarga circuito')
+   check(get(bt,'pf_download',request=pid,which='candidate').status_code==403,'candidato reservado al centro')
+   (data/'files'/pdfid).write_bytes(pdf+b'alterado')
+   check(get(bt,'pf_download',request=pid).status_code==409,'original alterado bloqueado en portafirmas')
+   post(bt,'pf_submit',expect=409,c=c,request=pid,method='paper')
+   (data/'files'/pdfid).write_bytes(pdf)
+   post(a,'pf_cancel',c=c,request=pid)
+   check(db()['signature_requests'][pid]['state']=='Cancelado','cancelación conserva circuito y original')
    # E4: individual schedule and recovery, preserving the original attendance.
    future=(date.today()+timedelta(days=2)).isoformat()
    week={'w'+str(i):'240' for i in range(1,8)}
@@ -103,7 +135,7 @@ with tempfile.TemporaryDirectory() as td:
    post(bt,'fc_recovery_request',expect=409,c=c,student='A01',day='2099-01-01',minutes=120,reason='Fuera de curso')
    post(bt,'fc_recovery_request',c=c,student='A01',day=future,minutes=120,reason='Recuperación ficticia')
    d=db();rid=next(iter(d['feoe_recovery'][c]['A01']))
-   check(future not in d['feoe_calendar'][c]['students']['A01'].get('days',{}),'solicitar recuperación no modifica calendario')
+   check(future not in (d['feoe_calendar'][c]['students']['A01'] or {}).get('days',{}),'solicitar recuperación no modifica calendario')
    post(bt,'fc_recovery_request',expect=409,c=c,student='A01',day=future,minutes=120,reason='Duplicada')
    post(a,'fc_recovery_review',c=c,student='A01',record=rid,decision='Aprobada',note='Acuerdo ficticio')
    d=db();check(d['feoe_calendar'][c]['students']['A01']['days'][future]['minutes']==120 and future not in d['attendance'][c]['A01'],'aprobar recuperación programa horas sin registrarlas como realizadas')
