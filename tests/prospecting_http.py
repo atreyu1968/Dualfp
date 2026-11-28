@@ -1,4 +1,4 @@
-import json,re,shutil,socket,subprocess,sys,tempfile,time
+import hashlib,json,re,shutil,socket,subprocess,sys,tempfile,time
 from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
@@ -61,6 +61,47 @@ with tempfile.TemporaryDirectory() as td:
             post(a,'pc_contact',expect=410,c=c,e=eid2,email='without@example.org',confirm='yes')
             post(a,'pc_smtp_settings',expect=410,current_password=pw)
             post(a,'pc_smtp_test',expect=410)
+            # Annual renewal and first-contact queue, using only isolated fixture data.
+            d=db();old='2025-2026';d['courses'][old]=dict(d['courses'][c],name='Curso anterior ficticio',closed=True)
+            historical, fresh='T1','T2'
+            d['companies'][historical].update(name='Colaboradora histórica ficticia',emails='renovacion@example.org')
+            d['companies'][fresh].update(name='Nueva captación ficticia',emails='renovacion@example.org')
+            d['company_course_history']={historical:{old:True}}
+            d['students'][c]['A01']['company']=historical
+            d['links'][c][historical]['confirmed']=1
+            (data/'data.json').write_text(json.dumps(d))
+            for phase,name in [('renewal','Colaboradora histórica ficticia'),('assigned','Colaboradora histórica ficticia'),('new','Nueva captación ficticia')]:
+                page=get(a,'first_contacts',c=c,phase=phase)
+                check(page.status_code==200 and name in page.text,'filtro '+phase+' incluye empresa correspondiente')
+            check('Nueva captación ficticia' not in get(a,'first_contacts',c=c,phase='renewal').text,'renovación excluye nueva captación')
+            check('Colaboradora histórica ficticia' not in get(a,'first_contacts',c=c,phase='new').text,'nueva captación excluye colaboradora histórica')
+            mail_before=(data/'mail-test.jsonl').read_bytes()
+            post(a,'pc_first_send',expect=403,c=c,e=historical,email='renovacion@example.org')
+            post(a,'pc_first_send',c=c,e=historical,email='renovacion@example.org',confirm='yes')
+            check(db()['first_contact'][historical]['state']=='queued','empresa asignada admite primer contacto autorizado')
+            post(a,'pc_first_send',expect=409,c=c,e=historical,email='renovacion@example.org',confirm='yes')
+            post(a,'pc_first_send',expect=409,c=c,e=fresh,email='renovacion@example.org',confirm='yes')
+            check(fresh not in db()['first_contact'],'correo duplicado entre empresas no entra en cola')
+            check((data/'mail-test.jsonl').read_bytes()==mail_before,'autorizar cola no envía correo directamente')
+            # Model a previously issued valid renewal invitation, not an actual delivery.
+            token='a'*64;digest=hashlib.sha256(token.encode()).hexdigest()
+            d=db();d.setdefault('first_invites',{})[digest]={'company':historical,'email':'renovacion@example.org','course':c,'expires':int(time.time())+3600,'renewal':True}
+            (data/'data.json').write_text(json.dumps(d))
+            page=get(p,'annual_response',t=token)
+            check(page.status_code==200 and 'Colaboradora histórica ficticia' in page.text,'enlace de renovación válido')
+            check(historical not in db().get('annual_responses',{}).get(c,{}),'consultar enlace no registra respuesta')
+            form={'token':token,'interest':'yes','capacity':'2','preferences[]':g,'places['+g+']':'2','alternative':'yes','note':'Disponibilidad ficticia','confirm':'yes'}
+            post(p,'ar_submit',**form)
+            d=db();response=d['annual_responses'][c][historical]
+            check(response['state']=='Pendiente' and response['capacity']==2 and response['preferences'][g]==2,'respuesta anual pendiente con capacidad y preferencias')
+            check(d['first_contact'][historical]['stopped']=='Respuesta anual registrada','respuesta detiene recordatorios')
+            post(p,'ar_submit',expect=409,**form)
+            before=d['links'][c][historical]['confirmed']
+            post(a,'ar_review',c=c,e=historical,decision='Revisada')
+            d=db()
+            check(d['annual_responses'][c][historical]['state']=='Revisada','revisión administrativa de renovación')
+            check(d['links'][c][historical]['confirmed']==before and d['students'][c]['A01']['company']==historical,'revisión conserva plazas y asignación existentes')
+            check(any(x['source']=='Renovación anual' and x['requested']==2 for x in d['directory_offers'][c][historical].values()),'preferencia anual llega a bolsa como oferta no confirmada')
             log.seek(0);check(not any(x in log.read() for x in ('PHP Fatal error','PHP Warning','PHP Parse error')),'sin errores PHP')
         finally:srv.terminate();srv.wait(timeout=5)
 print('TOTAL',count)

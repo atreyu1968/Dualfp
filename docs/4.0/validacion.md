@@ -14,3 +14,6 @@ Evidencia histórica: la revisión 39db192fffad252bc6cc7d47860c31c837420bc1 supe
 
 ## Estabilización: regresión documental HTTP
 La revisión de cierre RC3 56439ce7460a07973c79c2545888b6c2c01cdf65 superó [ambos trabajos CI](https://github.com/atreyu1968/Dualfp/actions/runs/46197662273). Se amplía la suite profiles_http con identificadores de documento válidos, descargas por perfil, acceso a archivos ajenos, versiones sustituidas, alteraciones y ausencia de archivos, acceso anónimo y revocación de sesiones tras cambiar la empresa o eliminar una cuenta. El resultado de esta ampliación se comprueba en su propia ejecución CI; no constituye prueba en producción.
+
+## Estabilización E2: captación y renovación anual
+E1 superó [ambos trabajos CI](https://github.com/atreyu1968/Dualfp/actions/runs/46197793357) en 4f5404889b0756025d34faa1d2860222680bcbb7. La suite prospecting_http se amplía con filtros de empresas históricas, nuevas y asignadas, autorización de cola, duplicidad de destinatario, formulario anual mediante token ficticio, detención de recordatorios y revisión administrativa sin alterar asignaciones ni plazas confirmadas. La entrega real y el procesamiento del trabajador no forman parte de esta ampliación.
