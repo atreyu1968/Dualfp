@@ -540,7 +540,7 @@ function company_offer_rows(array $d,string $cid,string $mid):array{
 function company_offer_panel(array $d,string $cid,string $mid,bool $ed=false,bool $center=false):void{
  $rows=company_offer_rows($d,$cid,$mid);echo '<section class="card"><h2>Plazas solicitadas y estado de colaboración</h2><p>Las solicitudes no constituyen una asignación oficial ni vinculan al grupo hasta que el centro confirme plazas.</p><div class="scroll"><table><thead><tr><th>Grupo de interés</th><th>Solicitadas</th><th>Confirmadas</th><th>Alumnos asignados</th><th>Estado</th></tr></thead><tbody>';
  foreach($rows as $gid=>$r){$state=bp_state($d,$cid,$mid,$gid,$r);echo '<tr><td>'.h($d['courses'][$cid]['groups'][$gid]['name']??$gid).'</td><td>'.h($r['requested']).'</td><td>'.h($r['confirmed']).'</td><td>'.h($r['assigned']).'</td><td>'.h($state).'</td></tr>';}echo '</tbody></table></div>';if(!$rows)echo '<p>No hay solicitudes de plazas en este curso.</p>';
- if($center&&$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed'])){if(($_SESSION['role']??'')==='admin'){form_start('bp_capacity',['c'=>$cid,'e'=>$mid]);input('total','Capacidad anual total acordada',$d['placement_capacity'][$cid][$mid]['total']??bp_total($d,$cid,$mid),'number',true);area('note','Evidencia del acuerdo');end_form('Guardar capacidad');}$allowed=($_SESSION['role']??'')==='admin'?groups(course($d,$cid)):array_map(fn($g)=>$g['name'],tutor_groups($d,$cid));foreach($rows as $gid=>$r)if(isset($allowed[$gid])&&!$r['confirmed']){form_start('bp_decide',['c'=>$cid,'e'=>$mid,'g'=>$gid]);echo '<p>'.h($allowed[$gid]).'</p>';select_field('state','Resolución',['Pendiente'=>'Pendiente','En negociación'=>'En negociación','No aceptada'=>'No aceptada']);area('note','Motivo');end_form('Guardar estado');}}if($ed&&!$center){form_start('offer_new',['c'=>$cid]);select_field('group','Grupo de interés',groups(course($d,$cid)));input('requested','Total de plazas solicitadas / ofrecidas para el grupo',1,'number',true);area('notes','Disponibilidad y observaciones');end_form('Registrar o actualizar oferta');}echo '</section>';
+ if($center&&$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed'])){if(($_SESSION['role']??'')==='admin'){form_start('bp_capacity',['c'=>$cid,'e'=>$mid]);input('total','Capacidad anual total acordada',$d['placement_capacity'][$cid][$mid]['total']??bp_total($d,$cid,$mid),'number',true);area('note','Evidencia del acuerdo');end_form('Guardar capacidad');}$allowed=($_SESSION['role']??'')==='admin'?groups(course($d,$cid)):array_map(fn($g)=>$g['name'],tutor_groups($d,$cid));foreach($rows as $gid=>$r)if(isset($allowed[$gid])&&!$r['confirmed']){form_start('bp_decide',['c'=>$cid,'e'=>$mid,'g'=>$gid]);echo '<p>'.h($allowed[$gid]).'</p>';select_field('state','Resolución',['Pendiente'=>'Pendiente','En negociación'=>'En negociación','No aceptada'=>'No aceptada']);area('note','Motivo');end_form('Guardar estado');}}if($ed&&!$center){form_start('offer_new',['c'=>$cid]);select_field('group','Grupo de interés',groups(course($d,$cid)));input('requested','Total de plazas solicitadas / ofrecidas para el grupo',1,'number',true);area('notes','Disponibilidad y observaciones');end_form('Registrar o actualizar oferta');}echo '</section>';ba_panel($d,$cid,$mid,$center?true:$ed,$center);
 }
 
 /* Agreements belong to the master company, not a school year. */
@@ -797,8 +797,52 @@ function bp_panel(array $d,string $cid):void{
  $groups=$role==='admin'?groups(course($d,$cid)):array_map(fn($g)=>$g['name'],tutor_groups($d,$cid));$filter=(string)($_GET['g']??'');if($filter!==''&&!isset($groups[$filter]))fail('Grupo no autorizado',403);
  $rows=[];foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;foreach(company_offer_rows($d,$cid,(string)$mid) as $gid=>$r){if(!isset($groups[$gid])||($filter!==''&&$filter!==$gid))continue;$rows[]=[$mid,$gid,$r,bp_state($d,$cid,(string)$mid,$gid,$r)];}}
  usort($rows,fn($a,$b)=>strcmp(company_display($d['companies'][$a[0]]),company_display($d['companies'][$b[0]])));
- $req=0;$conf=0;$assigned=0;foreach($rows as $x){if($x[3]!=='No aceptada')$req+=$x[2]['requested'];$conf+=$x[2]['confirmed'];$assigned+=$x[2]['assigned'];}
+ $req=0;$conf=0;$assigned=0;foreach($rows as $x){if(!in_array($x[3],['No aceptada','Reorientada'],true))$req+=$x[2]['requested'];$conf+=$x[2]['confirmed'];$assigned+=$x[2]['assigned'];}
  echo '<div class="workspace"><h1>Bolsa de plazas FEOE</h1><p>Ofertas por grupo, acuerdos confirmados y alumnado asignado. Los datos se refieren al curso seleccionado.</p><div class="metrics">';panel_metric('Ofertadas', $req);panel_metric('Confirmadas',$conf);panel_metric('Asignadas',$assigned);panel_metric('Confirmadas libres',max(0,$conf-$assigned));echo '</div><section class="card"><form method="get" class="fields"><input type="hidden" name="v" value="placement_pool"><input type="hidden" name="c" value="'.h($cid).'">';select_field('g','Grupo',[''=>'Todos los autorizados']+$groups,$filter);echo '<button class="secondary">Filtrar</button></form><div class="scroll"><table><thead><tr><th>Empresa</th><th>Grupo</th><th>Oferta</th><th>Confirmadas</th><th>Asignadas</th><th>Libres</th><th>Estado</th><th>Capacidad anual</th></tr></thead><tbody>';
  foreach($rows as [$mid,$gid,$r,$state])echo '<tr><td><a href="?v=shared_directory&amp;e='.h($mid).'">'.h(company_display($d['companies'][$mid])).'</a></td><td>'.h($groups[$gid]).'</td><td>'.h($r['requested']).'</td><td>'.h($r['confirmed']).'</td><td>'.h($r['assigned']).'</td><td>'.h(max(0,$r['confirmed']-$r['assigned'])).'</td><td>'.h($state).'</td><td>'.h($d['placement_capacity'][$cid][$mid]['total']??'Sin límite pactado registrado').'</td></tr>';
  echo '</tbody></table></div></section></div>';
+}
+
+/* Alternative group proposals never create a collaboration before confirmation. */
+function ba_action(string $action,array &$d):string{
+ $role=$_SESSION['role']??'';$cid=field('c');$mid=field('e');if($cid!==$d['settings']['active']||!company_active($d,$mid)||master_id($mid)!==$mid)fail('Empresa o curso no autorizado',403);editable($d,$cid);
+ $back=$role==='company'?'?v=portal&p=offers&c='.rawurlencode($cid):'?v=shared_directory&c='.rawurlencode($cid).'&e='.rawurlencode($mid);
+ $groups=groups(course($d,$cid));$id=field('id');
+ if($action==='ba_propose'){
+  if(!in_array($role,['admin','tutor'],true))fail('Acceso no autorizado',403);
+  $from=field('from');$to=field('to');$n=integer('places',1000);$note=field('note',2000);$rows=company_offer_rows($d,$cid,$mid);
+  if(!isset($rows[$from],$groups[$to])||$from===$to||!$n||!$note||field('confirm')!=='yes')fail('Complete la alternativa y confirme su adecuación formativa');
+  if($role==='tutor')tutor_scope($d,$cid,$to);
+  if($n>max(0,$rows[$from]['requested']-$rows[$from]['assigned']))fail('La alternativa supera las plazas originales sin ocupar');
+  foreach($d['placement_alternatives'][$cid][$mid]??[] as $r)if($r['from']===$from&&in_array($r['state'],['Propuesta','Aceptada'],true))fail('Ya hay una alternativa abierta para esta oferta; resuélvala primero');
+  $id=uid();$d['placement_alternatives'][$cid][$mid][$id]=['from'=>$from,'to'=>$to,'places'=>$n,'note'=>$note,'state'=>'Propuesta','at'=>date(DATE_ATOM),'actor'=>ct_owner()];audit($d,'Alternativa de grupo propuesta',$cid,$mid);return $back;
+ }
+ $r=$d['placement_alternatives'][$cid][$mid][$id]??null;if(!$r)fail('Propuesta inexistente',404);
+ if($action==='ba_answer'){
+  if($role!=='company'||($_SESSION['company']??'')!==$mid||$r['state']!=='Propuesta')fail('Respuesta no autorizada',403);
+  $answer=field('answer');if(!in_array($answer,['Aceptada','Rechazada'],true))fail('Respuesta inválida');
+  $r['state']=$answer;$r['answer_note']=field('answer_note',1000);$r['answered_at']=date(DATE_ATOM);$r['answered_by']=ct_owner();
+ }elseif($action==='ba_cancel'||$action==='ba_confirm'){
+  if(!in_array($role,['admin','tutor'],true))fail('Acceso no autorizado',403);if($role==='tutor')tutor_scope($d,$cid,$r['to']);
+  if($action==='ba_cancel'){if(!in_array($r['state'],['Propuesta','Aceptada'],true))fail('Estado no válido');$r['state']='Cancelada';}
+  else{
+   if($r['state']!=='Aceptada'||field('confirm')!=='yes')fail('Requiere aceptación y confirmación del centro');
+   $rows=company_offer_rows($d,$cid,$mid);$from=$rows[$r['from']]??null;if(!$from||$from['confirmed']>0||$from['assigned']>0||$r['places']!==$from['requested'])fail('Para confirmar esta alternativa, revise primero el acuerdo original o la distribución parcial con Administración');
+   $lid=group_link($d['links'][$cid]??[],$mid,$r['to']);if($lid===null)$lid=new_link_key($d['links'][$cid]??[],$mid,$r['to']);
+   $l=$d['links'][$cid][$lid]??imp_link($r['to']);$n=(int)$l['confirmed']+$r['places'];bp_guard($d,$cid,$mid,$n,$lid);
+   $l['confirmed']=$n;$l['requested']=max($n,(int)$l['requested']);$l['status']='Confirmada';$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Alternativa aceptada','note'=>$r['note'],'actor'=>ct_owner()];$d['links'][$cid][$lid]=$l;
+   $old=$d['placement_decisions'][$cid][$mid][$r['from']]??null;if($old)$d['placement_decision_history'][$cid][$mid][$r['from']][]=$old;
+   $d['placement_decisions'][$cid][$mid][$r['from']]=['state'=>'Reorientada','offer_at'=>$from['at'],'note'=>'Alternativa confirmada: '.$id,'at'=>date(DATE_ATOM),'actor'=>ct_owner()];$r['state']='Confirmada';$r['link']=$lid;
+  }
+ }else fail('Acción inválida');
+ $r['updated']=date(DATE_ATOM);$r['updated_by']=ct_owner();$d['placement_alternatives'][$cid][$mid][$id]=$r;audit($d,'Alternativa de grupo · '.$r['state'],$cid,$mid);return $back;
+}
+function ba_panel(array $d,string $cid,string $mid,bool $ed,bool $center):void{
+ $role=$_SESSION['role']??'';if($center?!in_array($role,['admin','tutor'],true):($role!=='company'||($_SESSION['company']??'')!==$mid))return;
+ $gs=groups(course($d,$cid));$allowed=$role==='tutor'?array_map(fn($g)=>$g['name'],tutor_groups($d,$cid)):$gs;
+ $ed=$ed&&$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
+ echo '<section class="card"><h3>Propuestas de grupos alternativos</h3><p>Una propuesta no reserva ni confirma plazas hasta su aceptación y confirmación por el centro.</p>';
+ foreach($d['placement_alternatives'][$cid][$mid]??[] as $id=>$r){if($center&&$role==='tutor'&&!isset($allowed[$r['to']]))continue;echo '<p><strong>'.h(($gs[$r['from']]??$r['from']).' → '.($gs[$r['to']]??$r['to'])).'</strong> · '.h($r['places'].' plazas · '.$r['state']).'</p><p>'.h($r['note']).'</p>';if($ed&&!$center&&$r['state']==='Propuesta'){form_start('ba_answer',['c'=>$cid,'e'=>$mid,'id'=>$id]);select_field('answer','Respuesta',['Aceptada'=>'Aceptar alternativa','Rechazada'=>'Rechazar alternativa']);area('answer_note','Observaciones');end_form('Enviar respuesta');}if($ed&&$center&&in_array($r['state'],['Propuesta','Aceptada'],true)){if($r['state']==='Aceptada'){form_start('ba_confirm',['c'=>$cid,'e'=>$mid,'id'=>$id]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la adecuación y disponibilidad del grupo alternativo</label>';end_form('Confirmar plazas');}form_start('ba_cancel',['c'=>$cid,'e'=>$mid,'id'=>$id]);end_form('Cancelar propuesta');}}
+ if($ed&&$center){$from=[];foreach(company_offer_rows($d,$cid,$mid) as $gid=>$r)if($r['requested']>0&&$r['confirmed']===0&&$r['assigned']===0&&bp_state($d,$cid,$mid,$gid,$r)!=='Reorientada')$from[$gid]=$gs[$gid]??$gid;if($from&&$allowed){form_start('ba_propose',['c'=>$cid,'e'=>$mid]);select_field('from','Grupo solicitado inicialmente',$from);select_field('to','Grupo alternativo autorizado',$allowed);input('places','Plazas propuestas',1,'number',true);area('note','Motivo y adecuación del perfil profesional (visible para la empresa)');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado la adecuación de las actividades formativas</label>';end_form('Proponer alternativa');}}
+ echo '</section>';
 }
