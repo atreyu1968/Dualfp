@@ -1249,7 +1249,7 @@ function fc_action(string $action,array &$d):string{
 function fc_closed_ui(array $d,string $cid,bool $ed):void{
  echo '<section class="card"><h2>Días no lectivos del centro</h2><p>Se excluyen de todas las jornadas individuales. Introduzca los festivos y días no lectivos aplicables al centro.</p>';
  $rows=$d['feoe_calendar'][$cid]['closed_days']??[];ksort($rows);foreach($rows as $day=>$reason){echo '<p>'.h($day.' · '.$reason).'</p>';if($ed){form_start('fc_closed',['c'=>$cid,'day'=>$day,'remove'=>'yes']);end_form('Retirar exclusión');}}
- if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');echo '<details><summary>Importar calendario en bloque (CSV)</summary><p>Copie las filas de un CSV UTF-8 separado por punto y coma: fecha;motivo. Una fila por día, AAAA-MM-DD. Las fechas existentes se conservan; no se borran registros.</p>';form_start('fc_import',['c'=>$cid]);area('calendar_csv','Contenido CSV','fecha;motivo');end_form('Validar e incorporar fechas');echo '</details><details><summary>Importar calendario ICS</summary><p>Utilice un calendario exclusivo de días no lectivos. Solo se importan eventos explícitos de día completo; el final de un evento de varios días es exclusivo. Las recurrencias deben exportarse como eventos individuales.</p>';form_start('fc_import',['c'=>$cid,'calendar_format'=>'ics']);area('calendar_ics','Contenido del archivo ICS');echo '<label class="check"><input type="checkbox" name="confirm_ics" value="yes" required> Confirmo que todos los eventos de día completo de este calendario representan días no lectivos.</label>';end_form('Validar e incorporar ICS');echo '</details>';}echo '</section>';
+ if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');echo '<details><summary>Importar calendario en bloque (CSV)</summary><p>Copie las filas de un CSV UTF-8 separado por punto y coma: fecha;motivo. Una fila por día, AAAA-MM-DD. Las fechas existentes se conservan; no se borran registros.</p>';form_start('fc_import',['c'=>$cid],true);echo '<label>Archivo CSV (UTF-8, hasta 100 KB)<input type="file" name="calendar_file" accept=".csv,text/csv"></label><p>O pegue el contenido:</p>';area('calendar_csv','Contenido CSV','fecha;motivo');end_form('Validar y previsualizar CSV');echo '</details><details><summary>Importar calendario ICS</summary><p>Utilice un calendario exclusivo de días no lectivos. Solo se importan eventos explícitos de día completo; el final de un evento de varios días es exclusivo. Las recurrencias deben exportarse como eventos individuales.</p>';form_start('fc_import',['c'=>$cid,'calendar_format'=>'ics'],true);echo '<label>Archivo ICS (UTF-8, hasta 250 KB)<input type="file" name="calendar_file" accept=".ics,text/calendar"></label><p>O pegue el contenido:</p>';area('calendar_ics','Contenido del archivo ICS');echo '<label class="check"><input type="checkbox" name="confirm_ics" value="yes" required> Confirmo que todos los eventos de día completo de este calendario representan días no lectivos.</label>';end_form('Validar y previsualizar ICS');echo '</details>';fc_import_preview_ui($d,$cid);}echo '</section>';
 }
 function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
  if(!fc_group_scope($d,$cid,$gid))return;$week=$d['feoe_calendar'][$cid]['groups'][$gid]['week']??[];
@@ -1309,8 +1309,21 @@ function fc_parse_csv(string $raw,string $cid):array{
 }
 function fc_import(array &$d):string{
  require_admin();$cid=field('c');if($cid!==$d['settings']['active'])fail('Solo curso activo',403);editable($d,$cid);
- $format=field('calendar_format')?:'csv';if(!in_array($format,['csv','ics'],true))fail('Formato inválido');$raw=$_POST[$format==='ics'?'calendar_ics':'calendar_csv']??null;if(!is_string($raw))fail('Calendario inválido');
+ $format=field('calendar_format')?:'csv';if(!in_array($format,['csv','ics'],true))fail('Formato inválido');$raw=$_POST[$format==='ics'?'calendar_ics':'calendar_csv']??null;$file=$_FILES['calendar_file']??null;
+ unset($_SESSION['fc_import_preview']);
+ if($file!==null&&($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE){$limit=$format==='ics'?250000:100000;if(!is_array($file)||($file['error']??null)!==UPLOAD_ERR_OK||!is_string($file['name']??null)||strtolower(pathinfo($file['name'],PATHINFO_EXTENSION))!==$format||!is_string($file['tmp_name']??null)||!is_uploaded_file($file['tmp_name'])||($file['size']??0)<1||$file['size']>$limit)fail('Archivo inválido, extensión incorrecta o tamaño excesivo');
+ $raw=file_get_contents($file['tmp_name'],false,null,0,$limit+1);if(!is_string($raw)||strlen($raw)>$limit)fail('Archivo demasiado grande o ilegible');}
+ if(!is_string($raw)||str_contains($raw,"\0")||!preg_match('//u',$raw))fail('Calendario inválido: utilice texto UTF-8');
  $ignored=0;try{if($format==='ics'){if(field('confirm_ics')!=='yes')fail('Confirme que todos los eventos de día completo son exclusiones');$parsed=fc_parse_ics($raw,$cid);$rows=$parsed['days'];$ignored=$parsed['ignored'];}else $rows=fc_parse_csv($raw,$cid);}catch(InvalidArgumentException $e){fail($e->getMessage());}
+ $_SESSION['fc_import_preview']=['course'=>$cid,'token'=>uid(),'expires'=>time()+1800,'rows'=>$rows,'ignored'=>$ignored,'format'=>$format];
+ return '?v=courses&c='.rawurlencode($cid).'&calendar_preview=1';
+}
+function fc_import_apply(array &$d):string{
+ require_admin();$cid=field('c');if($cid!==$d['settings']['active'])fail('Solo curso activo',403);editable($d,$cid);
+ $b=$_SESSION['fc_import_preview']??null;if(!$b||$b['course']!==$cid||$b['expires']<time()||!hash_equals($b['token'],field('batch')))fail('Previsualización no disponible o caducada',409);
+ if(field('cancel')==='yes'){unset($_SESSION['fc_import_preview']);return '?v=courses&c='.rawurlencode($cid);}
+ if(field('confirm')!=='yes')fail('Confirme la incorporación de fechas');
+ $rows=$b['rows'];$ignored=$b['ignored'];unset($_SESSION['fc_import_preview']);
  $old=$d['feoe_calendar'][$cid]['closed_days']??[];$added=0;$skipped=0;
  foreach($rows as $day=>$reason){if(isset($old[$day])){$skipped++;continue;}$d['feoe_calendar'][$cid]['closed_days'][$day]=$reason;$d['feoe_calendar_history'][$cid][]=['action'=>'fc_import','day'=>$day,'before'=>null,'after'=>$reason,'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];$added++;}
  audit($d,'Importación calendario FEOE: '.$added.' nuevas fechas',$cid);flash($added.' días incorporados; '.$skipped.' fechas existentes conservadas; '.$ignored.' eventos ignorados. No se eliminan asistencias previas.');return '?v=courses&c='.rawurlencode($cid);
@@ -1572,4 +1585,19 @@ function ar_rectify_ui(array $d,string $cid,string $mid,array $r):void{
  select_field('interest','Interés actualizado',['yes'=>'Sí','no'=>'No este curso','maybe'=>'Pendiente de concretar'],$r['interest']);input('capacity','Capacidad declarada',$r['capacity'],'number',true);
  foreach(groups(course($d,$cid)) as $gid=>$name){echo '<div class="fields"><label class="check"><input type="checkbox" name="preferences[]" value="'.h($gid).'"'.(isset($r['preferences'][$gid])?' checked':'').'> '.h($name).'</label>';input('places['.$gid.']','Plazas orientativas',(int)($r['preferences'][$gid]??0),'number');echo '</div>';}
  select_field('alternative','Admite alternativas',['yes'=>'Sí','maybe'=>'Depende del perfil','no'=>'No'],$r['alternative']);area('note','Condiciones actualizadas',$r['note']??'');area('reason','Evidencia y motivo de la rectificación');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo que la empresa ha comunicado estos cambios.</label>';end_form('Registrar rectificación');echo '</details>';
+}
+
+function fc_import_plan(array $d,string $cid,array $rows):array{
+ $old=$d['feoe_calendar'][$cid]['closed_days']??[];$out=[];$records=[];
+ foreach($d['attendance'][$cid]??[] as $studentRows)foreach($studentRows as $day=>$r)if(isset($rows[$day]))$records[$day]=($records[$day]??0)+1;
+ foreach($rows as $day=>$reason)$out[$day]=['reason'=>$reason,'existing'=>$old[$day]??null,'records'=>$records[$day]??0];return $out;
+}
+function fc_import_preview_ui(array $d,string $cid):void{
+ if(($_SESSION['role']??'')!=='admin'||!isset($_GET['calendar_preview']))return;$b=$_SESSION['fc_import_preview']??null;
+ if(!$b||$b['course']!==$cid||$b['expires']<time()){echo '<p class="notice">Previsualización caducada. Vuelva a cargar el archivo.</p>';return;}
+ $plan=fc_import_plan($d,$cid,$b['rows']);$new=count(array_filter($plan,fn($r)=>$r['existing']===null));
+ echo '<section class="card"><h3>Previsualización de importación '.h(strtoupper($b['format'])).'</h3><p>'.h($new.' nuevas fechas · '.(count($plan)-$new).' existentes conservadas · '.$b['ignored'].' eventos ignorados').'</p><p>No se eliminan registros de asistencia. Si existen asistencias en un nuevo día no lectivo, deberán revisarse.</p><div class="scroll"><table><thead><tr><th>Fecha</th><th>Motivo del archivo</th><th>Acción</th><th>Registros de asistencia</th></tr></thead><tbody>';
+ foreach($plan as $day=>$r)echo '<tr><td>'.h($day).'</td><td>'.h($r['reason']).'</td><td>'.h($r['existing']===null?'Añadir':'Conservar: '.$r['existing']).'</td><td>'.h($r['records']).'</td></tr>';echo '</tbody></table></div>';
+ form_start('fc_import_apply',['c'=>$cid,'batch'=>$b['token']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la incorporación de los nuevos días no lectivos.</label>';end_form('Confirmar importación');
+ form_start('fc_import_apply',['c'=>$cid,'batch'=>$b['token'],'cancel'=>'yes']);end_form('Cancelar importación');echo '</section>';
 }

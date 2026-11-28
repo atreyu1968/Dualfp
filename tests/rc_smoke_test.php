@@ -158,3 +158,9 @@ $fixture=$d;unset($fixture['directory_offers'][$c][$e]);$r=['interest'=>'yes','p
 ar_publish_offers($fixture,$c,$e,$r);$n=count($fixture['directory_offers'][$c][$e]);ar_publish_offers($fixture,$c,$e,$r);rc_check(count($fixture['directory_offers'][$c][$e])===$n,'Revision anual repetida no duplica ofertas');
 $r=['interest'=>'no','preferences'=>[],'note'=>'Retirada','revision'=>'v2'];ar_publish_offers($fixture,$c,$e,$r);$last=end($fixture['directory_offers'][$c][$e]);rc_check($last['requested']===0&&$last['annual_revision']==='v2','Rectificacion negativa retira oferta anual vigente');
 rc_check($fixture['links'][$c][$e]['confirmed']===$d['links'][$c][$e]['confirmed'],'Rectificacion conserva acuerdos confirmados');
+
+$fixture=$d;$fixture['feoe_calendar'][$c]['closed_days']['2027-01-08']='Motivo existente';
+$plan=fc_import_plan($fixture,$c,['2027-01-08'=>'Motivo nuevo','2027-01-09'=>'Festivo']);
+rc_check($plan['2027-01-08']['existing']==='Motivo existente'&&$plan['2027-01-09']['existing']===null,'Previsualizacion conserva exclusiones existentes');
+rc_check($plan['2027-01-08']['records']>0,'Previsualizacion avisa de asistencias registradas');
+rc_check(!isset($fixture['feoe_calendar'][$c]['closed_days']['2027-01-09']),'Previsualizacion no altera calendario');
