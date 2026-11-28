@@ -1212,11 +1212,38 @@ function tech_worker_status(array $w,int $now):string{
  if($last===false)return 'Sin ejecución registrada';
  return $now-$last>900?'Sin confirmación reciente':'Ejecución reciente';
 }
+/* Aggregate operational records, not a complete provider delivery ledger. */
+function tech_mail_counts(array $d):array{
+ $first=array_fill_keys(['queued','accepted','delivered','delayed','bounced','complained','failed','review','cancelled','other'],0);
+ $campaign=array_fill_keys(['pending','accepted','review','skipped','manual','other'],0);
+ foreach($d['first_contact']??[] as $r){
+  $key=match($r['state']??''){
+   'queued'=>'queued','cancelled'=>'cancelled','attempted','uncertain'=>'review',
+   'accepted'=>match($r['delivery']??''){
+    'email.delivered'=>'delivered','email.delivery_delayed'=>'delayed','email.bounced'=>'bounced','email.complained'=>'complained','email.failed'=>'failed',default=>'accepted'},
+   default=>'other'};
+  $first[$key]++;
+ }
+ foreach($d['campaigns']??[] as $p)foreach($p['rows']??[] as $r)foreach(['state','follow_state'] as $field){
+  $state=$r[$field]??'';if($state===''||$state==='none')continue;
+  $key=match($state){'pending'=>'pending','sent'=>'accepted','attempted','uncertain'=>'review','skipped'=>'skipped','manual'=>'manual',default=>'other'};
+  $campaign[$key]++;
+ }
+ return ['first'=>$first,'campaign'=>$campaign];
+}
+function tech_mail_ui(array $d):void{
+ require_admin();$n=tech_mail_counts($d);
+ echo '<section class="card"><h2>Supervisión de correo</h2><p>Registros actuales de primer contacto y campañas de todos los cursos. No son estadísticas completas de Resend ni incluyen avisos, correos institucionales o autenticación.</p><table><thead><tr><th>Estado</th><th>Primer contacto (registros)</th><th>Campañas (envíos y seguimientos)</th></tr></thead><tbody>';
+ foreach(['Pendientes registrados'=>['queued','pending'],'Aceptados sin entrega acreditada'=>['accepted','accepted'],'Entrega confirmada por evento'=>['delivered',null],'Entrega demorada'=>['delayed',null],'Rebotes'=>['bounced',null],'Quejas'=>['complained',null],'Fallos confirmados'=>['failed',null],'Resultado pendiente de revisión'=>['review','review'],'Cancelados u omitidos'=>['cancelled','skipped'],'Gestión manual'=>[null,'manual'],'Otros estados'=>['other','other']] as $label=>[$f,$c]){
+ echo '<tr><th>'.h($label).'</th><td>'.h($f===null?'No aplica':$n['first'][$f]).'</td><td>'.h($c===null?'Sin trazabilidad individual':$n['campaign'][$c]).'</td></tr>';
+ }
+ echo '</tbody></table><p>Los pendientes pueden pertenecer a campañas pausadas o borradores. Primer contacto contabiliza únicamente el último registro por empresa, no cada intento histórico. Las campañas antiguas no conservan identificadores de entrega. No se reenvía ningún mensaje desde este diagnóstico.</p></section>';
+}
 function di_service_ui(array $d,array $cfg):void{
  require_admin();$w=$d['system_worker_health']??[];$last=(string)($w['completed']??'');$status=tech_worker_status($w,time());
  echo '<div class="workspace"><section class="card"><h2>Diagnóstico de correo y tareas programadas</h2><p>Indicadores de configuración y ejecución. No prueban la entrega de correo ni la activación del temporizador.</p><div class="metrics">';panel_metric('Correo configurado',mail_ready($cfg)?'Sí':'No');panel_metric('Modo de correo',($cfg['mail_mode']??'')==='test'?'Prueba':'Producción');panel_metric('Trabajador',$status);echo '</div><table><tbody>';
  foreach(['Último inicio'=>$w['started']??'Sin registro','Último error registrado'=>$w['failed']??'Sin registro','Última ejecución completada'=>$last?:'Sin registro','Última tarea completada'=>$w['task']??'Sin registro','Estado último intento'=>$w['state']??'Sin registro','Campañas automáticas'=>!empty($d['campaign_settings']['enabled'])?'Habilitadas':'Deshabilitadas','Avisos automáticos'=>!empty($d['notification_settings']['enabled'])?'Habilitados':'Deshabilitados'] as $label=>$value)echo '<tr><th>'.h($label).'</th><td>'.h($value).'</td></tr>';
- echo '</tbody></table><p>La alerta de antigüedad se activa tras 15 minutos sin una ejecución completada. No se muestran claves API ni destinatarios.</p></section></div>';
+ echo '</tbody></table><p>La alerta de antigüedad se activa tras 15 minutos sin una ejecución completada. No se muestran claves API ni destinatarios.</p></section>';tech_mail_ui($d);echo '</div>';
 }
 
 
