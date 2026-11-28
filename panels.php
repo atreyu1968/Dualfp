@@ -1606,11 +1606,12 @@ function fc_import_preview_ui(array $d,string $cid):void{
 function fc_center_scope(array $d,string $cid,string $sid):bool{
  return in_array($_SESSION['role']??'',['admin','tutor'],true)&&at_scope($d,$cid,$sid);
 }
-function fc_consolidated_rows(array $d,string $cid,string $sid):array{
+function fc_consolidated_rows(array $d,string $cid,string $sid,string $today=''):array{
+ $today=$today?:date('Y-m-d');
  if(!fc_center_scope($d,$cid,$sid))fail('Expediente no autorizado',403);
  $st=$d['students'][$cid][$sid];$days=fc_dates($d,$cid,$sid);$records=$d['attendance'][$cid][$sid]??[];ksort($records);
  $rows=[['Fecha','Alumno/a','Curso','Grupo actual','Empresa de la jornada','Asignación','Estado','Minutos efectivos','Revisión','Minutos computables','Observación de cómputo']];
- foreach($records as $day=>$r){$old=fc_previous_record($st,$r);$mid=master_id((string)($r['company']??''));$actual=max(0,(int)($r['minutes']??0));$reviewed=!empty($r['reviewed']);$valid=fc_valid_date((string)$day)&&$day<=date('Y-m-d')&&($r['status']??'')==='Asistencia';
+ foreach($records as $day=>$r){$old=fc_previous_record($st,$r);$mid=master_id((string)($r['company']??''));$actual=max(0,(int)($r['minutes']??0));$reviewed=!empty($r['reviewed']);$valid=fc_valid_date((string)$day)&&$day<=$today&&($r['status']??'')==='Asistencia';
  $count=$valid&&($old?$reviewed:isset($days[$day]))?$actual:0;
  $why=!$valid?'Sin horas computables':($old?($reviewed?'Histórica revisada':'Histórica pendiente de revisión'):(isset($days[$day])?'Calendario actual':'Fuera del calendario actual; revisar'));
  $rows[]=[$day,$st['name'],$cid,$d['courses'][$cid]['groups'][$st['group']]['name']??'',$d['companies'][$mid]['name']??($mid?:'Sin referencia'),$old?'Anterior':'Actual',$r['status']??'',$actual,$reviewed?'Revisada':'Pendiente',$count,$why];
@@ -1635,4 +1636,22 @@ function fc_history_audit_ui(array $d,string $cid):void{
  require_admin();$rows=fc_history_issues($d,$cid);echo '<section class="card"><h2>Integridad del histórico de asistencia</h2><p>'.h(count($rows)).' jornadas con incidencias. Diagnóstico de solo lectura; no modifica ni elimina registros.</p>';
  if(!$rows){echo '<p>Sin incidencias detectadas por estas reglas.</p></section>';return;}
  echo '<div class="scroll"><table><thead><tr><th>Alumno/a</th><th>Fecha</th><th>Incidencia</th></tr></thead><tbody>';foreach($rows as $r){$st=$d['students'][$cid][$r['student']]??[];echo '<tr><td>'.h($st['name']??$r['student']).'</td><td>'.h($r['day']).'</td><td>'.h(implode(' · ',$r['issues'])).'</td></tr>';}echo '</tbody></table></div></section>';
+}
+
+/* Read-only diagnostics: no shell, credentials, configuration contents or backup access. */
+function tech_revision(string $raw):string{
+ $raw=trim($raw);return preg_match('/^[a-f0-9]{40}$/D',$raw)?$raw:'';
+}
+function tech_status(array $cfg):array{
+ $path='/usr/local/lib/fpdual/revision';$rev=is_readable($path)?tech_revision((string)@file_get_contents($path,false,null,0,100)):'';
+ $dir=(string)($cfg['data_dir']??'');$free=$dir!==''&&is_dir($dir)?@disk_free_space($dir):false;$total=$dir!==''&&is_dir($dir)?@disk_total_space($dir):false;
+ $extensions=[];foreach(['json','mbstring','openssl','curl','fileinfo','zip'] as $x)$extensions[$x]=extension_loaded($x);
+ return ['revision'=>$rev,'php'=>PHP_VERSION,'os'=>PHP_OS_FAMILY,'sapi'=>PHP_SAPI,'extensions'=>$extensions,'storage_writable'=>$dir!==''&&is_dir($dir)&&is_writable($dir),'free'=>$free===false?null:(int)$free,'total'=>$total===false?null:(int)$total];
+}
+function tech_ui(array $d,array $cfg):void{
+ require_admin();$s=tech_status($cfg);
+ echo '<section class="card"><h2>Centro de administración técnica · 4.0 RC3</h2><p>Diagnóstico local de solo lectura. No ejecuta comandos ni muestra secretos.</p><div class="metrics">';
+ panel_metric('Revisión instalada',$s['revision']?substr($s['revision'],0,12):'No identificada');panel_metric('PHP',$s['php']);panel_metric('Almacenamiento privado',$s['storage_writable']?'Escribible':'Revisar permisos');panel_metric('Espacio libre',$s['free']===null?'No disponible':number_format($s['free']/1073741824,2,',','.').' GiB');echo '</div><table><tbody>';
+ foreach(['Sistema operativo'=>$s['os'],'Interfaz PHP'=>$s['sapi'],'Revisión completa'=>$s['revision']?:'No disponible (instalación sin marcador legible)','Espacio total'=>$s['total']===null?'No disponible':number_format($s['total']/1073741824,2,',','.').' GiB'] as $k=>$v)echo '<tr><th>'.h($k).'</th><td>'.h($v).'</td></tr>';
+ foreach($s['extensions'] as $x=>$ok)echo '<tr><th>'.h('Extensión '.$x).'</th><td>'.h($ok?'Disponible':'No disponible').'</td></tr>';echo '</tbody></table><p><a href="https://github.com/atreyu1968/Dualfp/commits/main" target="_blank" rel="noopener noreferrer">Consultar revisiones publicadas en GitHub</a></p><p>El espacio libre se refiere al volumen de datos. No acredita la integridad de copias ni el estado de systemd. La actualización y restauración requieren herramientas de mantenimiento autorizadas.</p></section>';
 }

@@ -167,8 +167,12 @@ rc_check(!isset($fixture['feoe_calendar'][$c]['closed_days']['2027-01-09']),'Pre
 
 $_SESSION=['role'=>'admin'];$d['attendance'][$c]['A01']['2027-01-08']=['company'=>'old-company','status'=>'Asistencia','minutes'=>180,'reviewed'=>true];
 $d['attendance'][$c]['A01']['2027-01-11']=['company'=>'old-company','status'=>'Asistencia','minutes'=>120,'reviewed'=>false];
-$rows=fc_consolidated_rows($d,$c,'A01');$by=array_column(array_slice($rows,1),null,0);
+$rows=fc_consolidated_rows($d,$c,'A01','2027-01-12');$by=array_column(array_slice($rows,1),null,0);
 rc_check($by['2027-01-08'][9]===180&&$by['2027-01-11'][9]===0,'Expediente computa solo horas historicas revisadas');
 rc_check(count(fc_history_issues($d,$c))>0,'Diagnostico detecta referencias historicas pendientes');
 $_SESSION=['role'=>'company'];rc_check(!fc_center_scope($d,$c,'A01'),'Expediente consolidado excluye perfil empresa');
 $_SESSION=['role'=>'admin'];
+
+rc_check(tech_revision(str_repeat('a',40)."\n")===str_repeat('a',40),'Revision instalada valida');
+rc_check(tech_revision('invalid revision')===''&&tech_revision(str_repeat('a',41))==='','Revision instalada rechaza marcadores invalidos');
+$future=fc_consolidated_rows($d,$c,'A01','2026-11-28');$byFuture=array_column(array_slice($future,1),null,0);rc_check($byFuture['2027-01-08'][9]===0,'Expediente no computa jornadas futuras');

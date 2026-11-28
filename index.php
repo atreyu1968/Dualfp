@@ -345,7 +345,7 @@ function upload_form(string $cid,string $eid,array $options=[]): void {global $d
 <?php elseif($view==='shared_directory'): sd_ui($d,$cid); ?>
 <?php elseif($view==='migration'): mg_ui($d,$cid); ?>
 <?php elseif($view==='attendance'): fc_admin_dashboard($d,$cid); ?>
-<?php elseif($view==='integrity'): di_ui($d,$cid);fc_history_audit_ui($d,$cid); di_service_ui($d,$cfg); ?>
+<?php elseif($view==='integrity'): tech_ui($d,$cfg);di_ui($d,$cid);fc_history_audit_ui($d,$cid); di_service_ui($d,$cfg); ?>
 <?php elseif($view==='notifications'): nt_ui($d); ?>
 <?php elseif($view==='assistant'): ai_ui($d); ?>
 <?php elseif($view==='web_prospecting'): aw_ui($d); ?>
