@@ -129,3 +129,8 @@ $d['agreements'][$e]['test']['end']='2027-01-05';$cov=ar_group_coverage($d,$c,$e
 $_SESSION=['role'=>'admin'];$d['companies'][$e]['emails']='first-contact-test@example.org';unset($d['first_contact'][$e],$d['annual_responses'][$c][$e]);$d['links'][$c][$e]['status']='Confirmada';$d['links'][$c][$e]['confirmed']=2;
 $fc=pc_first_candidates($d,$c);rc_check(isset($fc[$e])&&$fc[$e]['assigned']>0,'Primer contacto incluye empresas con alumnado asignado');
 rc_check($fc[$e]['status']==='Pendiente de autorización','Plazas confirmadas no equivalen a primer contacto');
+
+$offer=['requested'=>6,'confirmed'=>2,'assigned'=>1,'at'=>'test-revision'];
+$d['placement_alternatives'][$c][$e]['partial-test']=['from'=>'g1','to'=>'g2','places'=>2,'state'=>'Confirmada','source_offer_at'=>'test-revision'];
+rc_check(ba_remaining($d,$c,$e,'g1',$offer)===2,'Reorientacion parcial conserva plazas comprometidas y descuenta traslados');
+$offer['at']='new-revision';rc_check(ba_remaining($d,$c,$e,'g1',$offer)===4,'Nueva oferta no hereda consumo de revision anterior');
