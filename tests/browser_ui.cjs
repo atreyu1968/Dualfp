@@ -1,0 +1,55 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {spawn,execFileSync}=require('node:child_process');
+const net=require('node:net');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..');
+const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
+(async()=>{
+ assert.ok(!fs.existsSync('/etc/fpdual/config.php'),'Never run against production');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dualfp-browser-'));
+ let server,browser;
+ try{
+  const app=path.join(tmp,'app'),data=path.join(tmp,'data');fs.cpSync(root,app,{recursive:true,filter:p=>!['.git','node_modules'].includes(path.basename(p))});fs.mkdirSync(data);
+  fs.copyFileSync(path.join(root,'tests/fixture.json'),path.join(data,'seed.json'));
+  const password='Fictitious-UI-test-2026!';
+  const hash=execFileSync('php',['-r','echo password_hash($argv[1],PASSWORD_DEFAULT);',password],{encoding:'utf8'});
+  fs.writeFileSync(path.join(app,'config.php'),"<?php return ['data_dir'=>"+JSON.stringify(data)+",'admin_email'=>'admin@example.invalid','admin_password_hash'=>"+JSON.stringify(hash)+",'public_url'=>'https://example.invalid','https_required'=>false,'mail_mode'=>'test'];");
+  execFileSync('php',['-r',`require $argv[1].'/lib.php';$d=seed(json_decode(file_get_contents($argv[2].'/seed.json'),true));$c=$d['settings']['active'];$d['settings']['public']=true;$d['settings']['registration']=true;$d['settings']['privacy']='Aviso ficticio';$d['settings']['external']='https://example.invalid/empleo';$d['companies']['T1']['ever_assigned']=true;$d['links'][$c]['T1']['confirmed']=2;$d['students'][$c]['A01']['name']='Alumno ficticio';$d['students'][$c]['A01']['company']='T1';$d['students'][$c]['A01']['tutor']='bt1';$d['companies']['T1']['tutors']['bt1']=['name'=>'Tutor ficticio','email'=>'bt@example.invalid','phone'=>'','position'=>''];$d['accounts']=['teacher'=>['role'=>'tutor','name'=>'Docente ficticio','email'=>'teacher@example.invalid','hash'=>$argv[3],'grants'=>[$c=>['g1']]],'company'=>['role'=>'company','email'=>'company@example.invalid','hash'=>$argv[3],'company'=>'T1'],'bt'=>['role'=>'business_tutor','name'=>'Tutor ficticio','email'=>'bt@example.invalid','hash'=>$argv[3],'company'=>'T1','business_tutor'=>'bt1']];save_db($argv[2],$d);`,app,data,hash]);
+  const port=await new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+  const base='http://127.0.0.1:'+port+'/index.php';let logs='';
+  server=spawn('php',['-S','127.0.0.1:'+port,'-t',app]);server.stderr.on('data',d=>logs+=d);
+  for(let i=0;i<50;i++){try{if((await fetch(base+'?v=landing')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+  browser=await chromium.launch({headless:true});
+  const errors=[];
+  const context=await browser.newContext({viewport:{width:1440,height:900}});const page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)));
+  const visit=async(p,v)=>{const r=await p.goto(base+'?v='+v);check(r?.status()===200,'Página '+v+' responde');};
+  await visit(page,'landing');
+  check(await page.locator('#hours').inputValue()==='300','Simulador inicia en 300 horas');
+  await page.locator('#num').fill('2');
+  check((await page.locator('#amount').innerText()).replace(/[^0-9]/g,'')==='210000','Simulador recalcula importe orientativo');
+  const faq=page.locator('details[name=landing-faq]');await faq.nth(0).locator('summary').click();await faq.nth(1).locator('summary').click();
+  check(await page.locator('details[name=landing-faq][open]').count()===1&&await faq.nth(1).evaluate(e=>e.open),'FAQ mantiene una sección abierta');
+  check(await page.locator('#empleo').count()===1,'Portal de empleo conservado');
+  const login=async(p,who)=>{await visit(p,'login');await p.locator('input[name=email]').fill(who+'@example.invalid');await p.locator('input[name=password]').fill(password);await Promise.all([p.waitForNavigation(),p.locator('form:has(input[name=action][value=login]) button[type=submit], form:has(input[name=action][value=login]) button:not([type])').first().click()]);check(await p.locator('#main-sidebar').count()===1,who+' accede al panel');};
+  for(const [who,view] of [['admin','dashboard'],['teacher','teacher'],['company','portal'],['bt','business_tutor']]){
+   const ctx=await browser.newContext({viewport:{width:1440,height:900}});const p=await ctx.newPage();p.on('pageerror',e=>errors.push(who+': '+e));await login(p,who);await visit(p,view);
+   if(who==='admin'||who==='company')check(await p.locator('.side-external').getAttribute('href')==='https://example.invalid/empleo',who+' enlace de empleo');
+   const groups=p.locator('.side-nav-group');check(await groups.count()>0,who+' secciones del menú');
+   check(await p.locator('.side-nav-group[open]').count()===1,who+' una sección abierta');
+   if(await groups.count()>1){const next=p.locator('.side-nav-group:not([open])').first();await next.locator('summary').click();check(await p.locator('.side-nav-group[open]').count()===1,who+' acordeón exclusivo');}
+   await p.setViewportSize({width:390,height:844});const menu=p.locator('#menu-toggle');
+   await p.waitForFunction(()=>document.querySelector('#main-sidebar').inert);
+   check(await menu.getAttribute('aria-expanded')==='false',who+' menú móvil cerrado y no enfocable');
+   await menu.click();await p.waitForFunction(()=>!document.querySelector('#main-sidebar').inert);
+   check(await menu.getAttribute('aria-expanded')==='true',who+' menú móvil abierto');
+   await p.keyboard.press('Escape');
+   check(await menu.getAttribute('aria-expanded')==='false'&&await menu.evaluate(e=>document.activeElement===e),who+' Escape cierra y recupera foco');
+   await p.setViewportSize({width:1440,height:900});await p.waitForFunction(()=>!document.querySelector('#main-sidebar').inert);
+   await ctx.close();
+  }
+  check(errors.length===0,'Sin excepciones JavaScript: '+errors.join('; '));
+  check(!/PHP (Fatal error|Warning|Parse error)/.test(logs),'Sin errores PHP en navegación');
+ }finally{if(browser)await browser.close();if(server){server.kill();await new Promise(r=>server.once('exit',r));}fs.rmSync(tmp,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1;});

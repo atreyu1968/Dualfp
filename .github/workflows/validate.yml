@@ -33,3 +33,18 @@ jobs:
           sudo apt-get install -y php-cli php-curl php-common php-mbstring python3-requests python3-bs4
       - name: Run HTTP regression suites
         run: bash tests/validate_http.sh
+  browser-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PHP and browser test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-curl php-common php-mbstring
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Browser UI regression
+        run: node tests/browser_ui.cjs

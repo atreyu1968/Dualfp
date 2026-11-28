@@ -16,7 +16,15 @@ if(search||status||municipality||siteSearch||letter){
  const count=$('directory-count');if(count)count.textContent=n+' de '+rows.length+(letter?' empresas':' colaboraciones');};
  for(const el of [search,status,municipality,siteSearch,letter])if(el)el.addEventListener(el.tagName==='SELECT'?'change':'input',filter);filter();
 }
-const menu=document.getElementById('menu-toggle');if(menu){menu.addEventListener('click',()=>document.body.classList.toggle('nav-open'));document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('nav-open')});document.querySelector('.shell')?.addEventListener('click',e=>{if(e.target!==menu&&document.body.classList.contains('nav-open'))document.body.classList.remove('nav-open')});}
+const menu=document.getElementById('menu-toggle');if(menu){
+ const mobile=matchMedia('(max-width:900px)'),sidebar=document.getElementById('main-sidebar');
+ function setMenu(open,restore=false){open=!!open&&mobile.matches;document.body.classList.toggle('nav-open',open);menu.setAttribute('aria-expanded',String(open));menu.setAttribute('aria-label',open?'Cerrar menú':'Abrir menú');if(sidebar)sidebar.inert=mobile.matches&&!open;if(restore)menu.focus();}
+ document.body.classList.add('nav-enhanced');setMenu(false);
+ menu.addEventListener('click',()=>setMenu(!document.body.classList.contains('nav-open')));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('nav-open'))setMenu(false,true);});
+ document.querySelector('.shell')?.addEventListener('click',()=>{if(document.body.classList.contains('nav-open'))setMenu(false,true);});
+ mobile.addEventListener('change',()=>setMenu(false));
+}
 
 /* Preparación local de correo: no realiza envíos. */
 const mcTemplate=$('mc-template');

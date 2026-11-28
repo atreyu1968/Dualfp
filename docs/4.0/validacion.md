@@ -29,3 +29,6 @@ La ejecución E4 46198486833 pasó PHP y se detuvo en HTTP porque el caso de pru
 
 ## Estabilización E6: trabajador y navegación de retorno
 La ejecución 46198628361 superó PHP y las nuevas comprobaciones de convenios, portafirmas y recuperación, pero reveló que go() concatenaba index.php con rutas ya generadas por panel_url(). Se normaliza el retorno local para evitar index.phpindex.php; se rechazan destinos externos y saltos de línea. Se añade una octava suite PHP que ejecuta el trabajador CLI con configuración aislada y correo simulado, incluyendo bloqueo, pausa, baja, ausencia de duplicados y detención de recordatorios. Pendiente validación CI; no acredita entregas reales de Resend.
+
+## Estabilización E7: interfaz
+La revisión 579c44398b4ca6cfa1ca469a91fabcc82dea0ae4 superó [las ocho suites PHP y cinco HTTP](https://github.com/atreyu1968/Dualfp/actions/runs/46199122099), incluyendo E3–E6. Se añade un trabajo Chromium/Playwright con perfiles ficticios, escritorio y ancho de móvil, control de foco, acordeón del menú, FAQ de la landing, calculadora de 300 horas y enlace de empleo. El menú móvil cerrado queda inerte y oculto; Escape devuelve el foco y existe una navegación básica sin JavaScript. No constituye una auditoría visual completa ni prueba en dispositivos físicos. Pendiente resultado CI de la revisión E7.
