@@ -226,3 +226,14 @@ try{
 $stRecovery=['company'=>'T1','tutor'=>'t1','group'=>'g1'];$recRecovery=$stRecovery+['state'=>'Pendiente'];
 rc_check(fc_recovery_current($stRecovery,$recRecovery),'Recuperacion de asignacion vigente');
 $recRecovery['assignment_ended_at']='2026-11-28';rc_check(!fc_recovery_current($stRecovery,$recRecovery),'Retorno a empresa no reactiva recuperacion archivada');
+
+$u='https://example.invalid/empresa';$fake='https://example.invalid/inventada';
+$company=['name'=>'Empresa ficticia','zone'=>'Alcalá','source'=>$u,'emails'=>'info@example.invalid'];
+$message=['type'=>'message','content'=>[['type'=>'output_text','text'=>json_encode(['companies'=>[$company,array_replace($company,['source'=>$fake])]]),'annotations'=>[]]]];
+$search=['type'=>'web_search_call','status'=>'completed','action'=>['type'=>'search','sources'=>[['type'=>'url','url'=>$u]]]];
+$x=['status'=>'completed','output'=>[$search,$message]];$parsed=aw_parse($x,5);
+rc_check(count($parsed['rows']??[])===1&&$parsed['diagnostic']['discarded']===1&&$parsed['diagnostic']['citations']===0,'Prospeccion admite fuentes acreditadas por herramienta y descarta URL inventada');
+$x['output'][0]['action']['sources']=[];$x['output'][1]['content'][0]['annotations']=[['type'=>'url_citation','url'=>$u]];
+$parsed=aw_parse($x,5);rc_check(count($parsed['rows']??[])===1&&$parsed['diagnostic']['citations']===1,'Prospeccion conserva compatibilidad con citas en respuesta');
+$x['output'][0]['status']='failed';rc_check(isset(aw_parse($x,5)['error']),'No admite citas sin busqueda completada');
+$x['output'][0]['status']='completed';$x['output'][1]['content'][0]['annotations']=[];rc_check(isset(aw_parse($x,5)['error']),'No admite busqueda sin referencias');

@@ -47,6 +47,28 @@ const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
    await p.keyboard.press('Escape');
    check(await menu.getAttribute('aria-expanded')==='false'&&await menu.evaluate(e=>document.activeElement===e),who+' Escape cierra y recupera foco');
    await p.setViewportSize({width:1440,height:900});await p.locator('#main-sidebar:not([inert])').waitFor({state:'attached'});
+   if(who==='admin'){
+    await visit(p,'assistant');
+    const setup=p.locator('form:has(input[name=action][value=ai_save])');
+    await setup.locator('[name=provider]').selectOption('openai');await setup.locator('[name=model]').fill('gpt-4.1-mini');await setup.locator('[name=api_key]').fill('sk-fictitious-ui-test-only');
+    await Promise.all([p.waitForNavigation(),setup.locator('button').last().click()]);
+    await visit(p,'web_prospecting');
+    const form=p.locator('form:has(input[name=action][value=aw_search])'),button=form.locator('button').last();
+    await form.locator('[name=sector]').fill('Asesoría ficticia');await form.locator('[name=zone]').fill('Alcalá');await form.locator('[name=limit]').fill('5');await form.locator('[name=confirm]').check();
+    let requests=0,release;const gate=new Promise(r=>release=r);
+    await p.route('**/index.php?*',async route=>{
+     if(route.request().method()==='POST'&&route.request().postData()?.includes('action=aw_search')){requests++;await gate;await route.fulfill({status:503,contentType:'text/html',body:'<section class="error-card"><h1>Servicio no disponible</h1><p>Fallo simulado sin API real</p></section>'});}
+     else await route.continue();
+    });
+    try{
+     await button.click();await form.locator('[data-ai-wait]:not([hidden])').waitFor({state:'visible'});
+     check(await button.isDisabled(),'Prospección muestra actividad y bloquea reenvío');
+     await p.waitForTimeout(1200);check((await form.locator('[data-ai-elapsed]').innerText())!=='0 s','Cronómetro de consulta avanza');
+     check(requests===1,'Una sola petición simulada');
+    }finally{release();}
+    await form.locator('.ai-wait-error').waitFor({state:'visible'});
+    check((await form.locator('[data-ai-detail]').innerText()).includes('Fallo simulado')&&!await button.isDisabled(),'Error visible y formulario recuperado sin reenvío automático');
+   }
    await ctx.close();
   }
   check(errors.length===0,'Sin excepciones JavaScript: '+errors.join('; '));

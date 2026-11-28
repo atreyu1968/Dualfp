@@ -38,3 +38,6 @@ La revisión E7 cc4a807e82e2d51e46c2a96aaeb986e7d6a81492 superó PHP y HTTP; Chr
 
 ## Estabilización E9: cierre condicionado a aceptación
 En [CI de E8](https://github.com/atreyu1968/Dualfp/actions/runs/46199527850), la revisión 8c5936baf6ad0f4fb1c8e3d02dbef461b29c2336 superó los trabajos local y HTTP, incluida la prueba de copia y recuperación. Chromium verificó la landing, acceso del administrador, enlace de empleo y acordeón; falló al invocar waitForFunction bajo CSP. Se sustituyen esas esperas por selectores de atributos DOM, sin modificar CSP. La revisión de cierre requiere su propia ejecución verde en los tres trabajos; la aceptación de Ubuntu, correo real y recuperación de producción permanece pendiente. Se incorpora --revision SHA_COMPLETO al actualizador para impedir que se despliegue inadvertidamente un main distinto del aprobado.
+
+## Corrección de prospección web
+Se solicitan fuentes de la herramienta web_search_call.action.sources además de citas de salida. Se exige búsqueda completada y URL exacta acreditada por el proveedor; no se consideran válidas URLs aportadas únicamente por el modelo. Se muestran diagnóstico y duración; progreso indeterminado en navegador y bloqueo de reenvío simultáneo. Pruebas ficticias de parser y demora/error HTTP sin consumir API. Pendiente CI y comprobación con el proveedor real.

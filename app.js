@@ -144,3 +144,31 @@ document.querySelectorAll('.location-cascade').forEach(box=>{const cat=JSON.pars
 })();
 
 (function(){for(const root of document.querySelectorAll('.fc-months')){const select=root.querySelector('.fc-month-select');if(!select)continue;const update=()=>{for(const panel of root.querySelectorAll('.fc-month'))panel.hidden=panel.dataset.month!==select.value;};select.addEventListener('change',update);update();}})();
+
+/* Feedback while waiting for an authorized AI request; never retry automatically. */
+for(const form of document.querySelectorAll('form')){
+ const action=form.querySelector('input[name="action"]')?.value;
+ if(!['aw_search','au_search'].includes(action))continue;
+ const panel=form.querySelector('[data-ai-wait]'),submit=form.querySelector('button[type="submit"],button:not([type])');
+ if(!panel||!submit)continue;
+ const status=panel.querySelector('[data-ai-status]'),elapsed=panel.querySelector('[data-ai-elapsed]'),detail=panel.querySelector('[data-ai-detail]'),bar=panel.querySelector('progress');
+ let busy=false;
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(busy)return;busy=true;
+  const data=new URLSearchParams(new FormData(form)),start=performance.now(),original=submit.textContent;
+  panel.hidden=false;bar.hidden=false;panel.classList.remove('ai-wait-error');status.textContent=action==='aw_search'?'Prospección en curso…':'Verificación en curso…';detail.textContent='Esperando la respuesta de la IA y sus fuentes. No se conoce el porcentaje real de avance. No repita la solicitud.';elapsed.textContent='0 s';
+  submit.disabled=true;submit.textContent='Consultando IA…';
+  const timer=setInterval(()=>{elapsed.textContent=Math.floor((performance.now()-start)/1000)+' s';},1000);
+  let navigating=false;
+  try{
+   const response=await fetch(form.action||location.href,{method:'POST',body:data,credentials:'same-origin',redirect:'follow',cache:'no-store'});
+   if(response.ok&&response.redirected&&new URL(response.url).origin===location.origin){
+    status.textContent='Respuesta recibida. Abriendo resultados…';navigating=true;location.assign(response.url);return;
+   }
+   let msg='HTTP '+response.status;
+   try{const doc=new DOMParser().parseFromString(await response.text(),'text/html');const p=doc.querySelector('.error-card h1 + p');if(p)msg+=' · '+p.textContent.slice(0,500);}catch{}
+   status.textContent='No se pudo confirmar la consulta';detail.textContent=msg+'. Compruebe los resultados y el consumo de API antes de repetir.';
+  }catch{status.textContent='Conexión interrumpida';detail.textContent='No se sabe si el proveedor procesó la solicitud. Compruebe los resultados y el consumo de API antes de repetir.';}
+  finally{clearInterval(timer);if(!navigating){busy=false;submit.disabled=false;submit.textContent=original;bar.hidden=true;panel.classList.add('ai-wait-error');}}
+ });
+}
