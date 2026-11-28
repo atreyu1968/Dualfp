@@ -1280,8 +1280,38 @@ function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
 function fc_student_ui(array $d,string $cid,string $sid,bool $ed):void{
  $days=fc_dates($d,$cid,$sid);$st=$d['students'][$cid][$sid];$rows=$d['attendance'][$cid][$sid]??[];
  echo '<section class="card"><h3>Calendario individual FEOE</h3><p>'.h(count($days).' jornadas · '.number_format(array_sum($days)/60,2,',','.').' horas programadas').'</p>';
- if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';
+ if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';fc_month_ui($d,$cid,$sid,$days);
  echo '<div class="scroll"><table><thead><tr><th>Fecha</th><th>Minutos previstos</th><th>Asistencia</th></tr></thead><tbody>';
  foreach($days as $day=>$m){$r=$rows[$day]??[];$valid=($r['company']??null)===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));echo '<tr><td>'.h($day).'</td><td>'.h($m).'</td><td>'.h($valid?($r['status']??'Pendiente'):'Pendiente').'</td></tr>';}echo '</tbody></table></div>';
  if($ed&&in_array($_SESSION['role']??'',['admin','tutor'],true)&&$cid===$d['settings']['active']){echo '<h4>Excepciones y recuperaciones</h4>';foreach($d['feoe_calendar'][$cid]['students'][$sid]['days']??[] as $day=>$r){echo '<p>'.h($day.' · '.$r['minutes'].' min · '.$r['reason']).'</p>';form_start('fc_student',['c'=>$cid,'student'=>$sid,'day'=>$day,'remove'=>'yes']);end_form('Restaurar jornada de grupo');}form_start('fc_student',['c'=>$cid,'student'=>$sid]);input('day','Fecha','','date',true);input('minutes','Minutos previstos (0 = cancelar jornada)',0,'number',true);input('reason','Motivo / recuperación','','text',true);end_form('Guardar excepción individual');}echo '</section>';
+}
+
+/* Monthly attendance overview; never interprets unrecorded days as absence. */
+function fc_summary(array $d,string $cid,string $sid,string $today):array{
+ $st=$d['students'][$cid][$sid]??[];$days=fc_dates($d,$cid,$sid);$r=['planned'=>array_sum($days),'target'=>(int)($d['courses'][$cid]['groups'][$st['group']??'']['hours']??0)*60,'done'=>0,'reviewed'=>0,'absent'=>0,'pending'=>0,'future'=>0,'outside'=>0];
+ foreach($days as $day=>$m){
+  if($day>$today){$r['future']+=$m;continue;}
+  $a=$d['attendance'][$cid][$sid][$day]??[];if(!fc_record_visible($st,$a)||!in_array($a['status']??'',['Asistencia','Ausencia justificada','Ausencia no justificada'],true)){$r['pending']+=$m;continue;}
+  $actual=max(0,(int)($a['minutes']??0));$r['done']+=$actual;if(!empty($a['reviewed']))$r['reviewed']+=$actual;$r['absent']+=max(0,$m-$actual);
+ }
+ foreach($d['attendance'][$cid][$sid]??[] as $day=>$a)if(!isset($days[$day])&&$day<=$today&&fc_record_visible($st,$a))$r['outside']+=max(0,(int)($a['minutes']??0));
+ $r['remaining']=max(0,$r['target']-$r['done']);$r['shortfall']=max(0,$r['target']-$r['planned']);$r['risk']=max(0,$r['target']-$r['done']-$r['pending']-$r['future']);return $r;
+}
+function fc_record_visible(array $st,array $r):bool{
+ return !empty($st['company'])&&($r['company']??null)===$st['company']&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));
+}
+function fc_h(int $m):string{return number_format($m/60,2,',','.').' h';}
+function fc_month_ui(array $d,string $cid,string $sid,array $days):void{
+ $st=$d['students'][$cid][$sid];$today=date('Y-m-d');$r=fc_summary($d,$cid,$sid,$today);
+ echo '<div class="metrics fc-metrics">';foreach(['Objetivo del grupo'=>'target','Horas programadas'=>'planned','Realizadas en calendario'=>'done','Revisadas'=>'reviewed','Ausencias / tiempo no realizado'=>'absent','Vencidas sin registrar'=>'pending','Jornadas futuras'=>'future','Pendientes del objetivo'=>'remaining'] as $label=>$key)panel_metric($label,fc_h($r[$key]));echo '</div>';
+ if($r['target']>0&&$r['shortfall']>0)echo '<p class="notice">Faltan '.h(fc_h($r['shortfall'])).' en la planificación para alcanzar el objetivo del grupo.</p>';
+ if($r['target']>0&&$r['risk']>0)echo '<p class="notice">Desviación estimada: '.h(fc_h($r['risk'])).' no cubiertas aun si se realizan todas las horas pendientes de registrar y futuras. Revise posibles recuperaciones.</p>';
+ if($r['outside'])echo '<p class="notice">Hay '.h(fc_h($r['outside'])).' registradas fuera del calendario actual. Se conservan en el historial; requieren revisión y no se suman automáticamente al objetivo.</p>';
+ if(!$days)return;
+ $months=[];foreach($days as $day=>$m)$months[substr($day,0,7)]=true;$keys=array_keys($months);$initial=isset($months[substr($today,0,7)])?substr($today,0,7):$keys[0];
+ echo '<div class="fc-months"><label>Mes del calendario<select class="fc-month-select">';foreach($keys as $ym)echo '<option value="'.h($ym).'"'.($ym===$initial?' selected':'').'>'.h($ym).'</option>';echo '</select></label>';
+ foreach($keys as $ym){$first=$ym.'-01';$n=(int)date('t',strtotime($first));$offset=(int)date('N',strtotime($first))-1;echo '<div class="fc-month" data-month="'.h($ym).'"><h4>'.h($ym).'</h4><div class="fc-grid">';foreach(['L','M','X','J','V','S','D'] as $w)echo '<strong>'.h($w).'</strong>';for($i=0;$i<$offset;$i++)echo '<span></span>';
+ for($i=1;$i<=$n;$i++){$day=$ym.'-'.str_pad((string)$i,2,'0',STR_PAD_LEFT);$m=$days[$day]??0;$a=$d['attendance'][$cid][$sid][$day]??[];$status='Sin FEOE';$class='off';if(isset($d['feoe_calendar'][$cid]['closed_days'][$day])){$status='No lectivo';$class='closed';}elseif($m){$status=$day>$today?'Prevista':'Sin registrar';$class=$day>$today?'planned':'pending';if($day<=$today&&fc_record_visible($st,$a)){if(($a['status']??'')==='Asistencia'){$class=(int)$a['minutes']>=$m?'done':'partial';$status=$class==='done'?'Realizada':'Parcial';}elseif(in_array($a['status']??'',['Ausencia justificada','Ausencia no justificada'],true)){$class='absent';$status=$a['status'];}}}
+ echo '<div class="fc-day fc-'.h($class).'" title="'.h($day.' · '.$status).'"><b>'.h($i).'</b><small>'.h($status).'</small>'.($m?'<small>'.h(fc_h($m)).'</small>':'').'</div>';}
+ echo '</div></div>';}echo '</div><p class="muted">Una jornada sin registrar no se considera falta. Las horas fuera del calendario se mantienen separadas hasta su revisión.</p>';
 }

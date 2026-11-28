@@ -134,3 +134,5 @@ document.querySelectorAll('.location-cascade').forEach(box=>{const cat=JSON.pars
  selected.open=true;
  for(const group of groups)group.addEventListener('toggle',()=>{if(group.open)for(const other of groups)if(other!==group&&other.open)other.open=false;});
 })();
+
+(function(){for(const root of document.querySelectorAll('.fc-months')){const select=root.querySelector('.fc-month-select');if(!select)continue;const update=()=>{for(const panel of root.querySelectorAll('.fc-month'))panel.hidden=panel.dataset.month!==select.value;};select.addEventListener('change',update);update();}})();

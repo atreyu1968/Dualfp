@@ -74,3 +74,13 @@ $d['feoe_calendar'][$c]['students']['A01']['days']['2027-01-04']=['minutes'=>0,'
 $d['feoe_calendar'][$c]['students']['A01']['days']['2027-01-16']=['minutes'=>240,'reason'=>'Recuperacion'];
 rc_check(fc_minutes($d,$c,'A01','2027-01-04')===0&&fc_minutes($d,$c,'A02','2027-01-04')===360,'Excepcion solo individual');
 rc_check((fc_dates($d,$c,'A01')['2027-01-16']??0)===240,'Recuperacion autorizada fuera de periodo');
+
+$_SESSION=['role'=>'admin'];$d['students'][$c]['A01']['company']=$e;$d['courses'][$c]['groups']['g1']['hours']=30;
+$d['attendance'][$c]['A01']['2027-01-08']=['company'=>$e,'status'=>'Asistencia','minutes'=>180,'reviewed'=>true];
+$d['attendance'][$c]['A01']['2027-01-04']=['company'=>$e,'status'=>'Asistencia','minutes'=>60,'reviewed'=>true];
+$sum=fc_summary($d,$c,'A01','2027-01-08');
+rc_check($sum['done']===180&&$sum['reviewed']===180&&$sum['outside']===60,'Resumen separa historico fuera de calendario');
+rc_check($sum['absent']===180&&$sum['pending']===0&&$sum['future']>0,'Resumen distingue parcial y futuro');
+rc_check($sum['remaining']===1620,'Horas restantes sobre objetivo de grupo');
+$sum=fc_summary($d,$c,'A02','2027-01-08');
+rc_check($sum['pending']>0&&$sum['absent']===0,'Sin registro no equivale a ausencia');
