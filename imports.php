@@ -99,7 +99,7 @@ function imp_apply(array &$d,string $cid,string $gid,array $rows,array $plan): a
  return $count;
 }
 function imp_handle(string $action,array &$d,string $cid): string {
- require_admin();editable($d,$cid);$gid=field('group');if($gid!==''&&!isset($d['courses'][$cid]['groups'][$gid]))fail('Grupo inválido');$back='?v=import&c='.rawurlencode($cid);
+ require_admin();editable($d,$cid);$gid='';if($gid!==''&&!isset($d['courses'][$cid]['groups'][$gid]))fail('Grupo inválido');$back='?v=import&c='.rawurlencode($cid);
  if($action==='imp_preview'){
   unset($_SESSION['imp_batch']);$paste=$_POST['paste']??'';if(!is_string($paste))fail('Texto inválido');$file=$_FILES['csvfile']??null;$hasFile=$file&&$file['error']!==UPLOAD_ERR_NO_FILE;
   if($hasFile&&trim($paste)!=='')fail('Elija un archivo o texto pegado, no ambos.');
