@@ -254,11 +254,11 @@ function common_doc_access(array $d,array $doc):bool{
  if(!isset($d['courses'][$cid])||($doc['scope']??'')!=='course_common'||!empty($doc['company'])||!empty($doc['student']))return false;
  if($role==='admin')return true;
  if($role==='tutor')return (bool)tutor_groups($d,$cid);
- if($role!=='company'||empty($doc['shared'])||!empty($doc['withdrawn']))return false;
+ if($role!=='company'||empty($doc['shared'])||!empty($doc['withdrawn'])||!empty($doc['replaced_by']))return false;
  $mid=(string)($_SESSION['company']??'');if(!$mid||!company_active($d,$mid))return false;
  foreach($d['students'][$cid]??[] as $st){$lid=(string)($st['company']??'');if($lid!==''&&master_id($lid)===$mid&&isset($d['links'][$cid][$lid]))return true;}return false;
 }
-function common_doc_active(array $doc):bool{return ($doc['scope']??'')==='course_common'&&empty($doc['withdrawn'])&&!empty($doc['shared']);}
+function common_doc_active(array $doc):bool{return ($doc['scope']??'')==='course_common'&&empty($doc['withdrawn'])&&empty($doc['replaced_by'])&&!empty($doc['shared']);}
 
 function fc_valid_date(string $s):bool{return preg_match('/^\d{4}-\d{2}-\d{2}$/D',$s)===1&&checkdate((int)substr($s,5,2),(int)substr($s,8,2),(int)substr($s,0,4));}
 function fc_minutes(array $d,string $cid,string $sid,string $day):int{
@@ -314,4 +314,22 @@ function fc_previous_record(array $st,array $r):bool{
 function fc_previous_totals(array $d,string $cid,string $sid,string $today):array{
  $st=$d['students'][$cid][$sid]??[];$out=['reviewed'=>0,'pending'=>0];
  foreach($d['attendance'][$cid][$sid]??[] as $day=>$r)if($day<=$today&&fc_previous_record($st,$r)&&($r['status']??'')==='Asistencia')$out[empty($r['reviewed'])?'pending':'reviewed']+=max(0,(int)($r['minutes']??0));return $out;
+}
+
+/* Read only registered private file identifiers. Validate the returned bytes, not a separate read. */
+function private_document_bytes(string $dir,string $id,$hash=null):?string{
+ if(!preg_match('/^[a-f0-9]{24}$/D',$id))return null;
+ $root=$dir.'/files';$path=$root.'/'.$id;
+ if(is_link($root)||is_link($path)||!is_file($path)||!is_readable($path))return null;
+ $bytes=@file_get_contents($path,false,null,0,10*1024*1024+1);
+ if(!is_string($bytes)||strlen($bytes)>10*1024*1024)return null;
+ if($hash!==null&&$hash!==''){
+  if(!is_string($hash)||!preg_match('/^[a-f0-9]{64}$/D',$hash)||!hash_equals($hash,hash('sha256',$bytes)))return null;
+ }
+ return $bytes;
+}
+function private_document_require(string $dir,string $id,$hash=null):string{
+ $bytes=private_document_bytes($dir,$id,$hash);
+ if($bytes===null)fail('Archivo no disponible o integridad no comprobada. Contacte con administración.',409);
+ return $bytes;
 }

@@ -26,3 +26,20 @@ function runtime_config(array $cfg,array $d):array {
 }
 function valid_public_url(string $url):bool {if(!filter_var($url,FILTER_VALIDATE_URL))return false;$p=parse_url($url);return ($p['scheme']??'')==='https'&&!empty($p['host'])&&!isset($p['user'])&&!isset($p['pass'])&&!isset($p['query'])&&!isset($p['fragment']);}
 function mail_ready(array $cfg):bool {return (($cfg['mail_mode']??'')==='test'&&!($cfg['https_required']??true))||(valid_public_url($cfg['public_url']??'')&&!empty($cfg['resend_api_key'])&&!empty($cfg['resend_from']));}
+
+/* Check current identity and role on each request, not just password changes. */
+function auth_session_valid(array $d,array $cfg,array $session):bool{
+ $role=$session['role']??'';$credential=$session['credential']??null;
+ if(!is_string($credential)||!in_array($role,['admin','tutor','company','business_tutor','director','signer'],true))return false;
+ if($role==='admin'||!empty($session['admin_tutor_mode'])){
+  if(!empty($session['admin_tutor_mode'])&&$role!=='tutor')return false;
+  $current=admin_hash($d,$cfg);
+ }else{
+  $aid=$session['account']??'';if(!is_string($aid)||$aid==='')return false;
+  $account=$d['accounts'][$aid]??null;
+  if(!$account||($account['role']??'company')!==$role)return false;
+  if(in_array($role,['company','business_tutor'],true)&&(($account['company']??'')===''||($account['company']??'')!==($session['company']??'')))return false;
+  $current=$account['hash']??'';
+ }
+ return is_string($current)&&$current!==''&&hash_equals(hash('sha256',$current),$credential);
+}

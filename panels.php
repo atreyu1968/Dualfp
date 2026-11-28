@@ -109,7 +109,7 @@ function pf_notify(array $r,array $cfg,string $dir):bool{$i=pf_pending($r);if($i
 function pf_download(array $d,string $dir):never{
  $id=(string)($_GET['request']??'');$r=$d['signature_requests'][$id]??null;if(!$r||!pf_scope($d,$r))fail('Documento no autorizado',403);
  $which=(string)($_GET['which']??'current');$file=$r['current'];$hash=$r['current_hash'];if($which==='original'){$file=$r['doc'];$hash=$r['original_hash'];}elseif($which==='candidate'){if(!pf_manage($d,$r)||!isset($r['candidate']))fail('Acceso no autorizado',403);$file=$r['candidate']['file'];$hash=$r['candidate']['sha256'];}elseif($which!=='current')fail('Versión inválida');
- if(!preg_match('/^[a-f0-9]{24}$/D',$file)||!is_file($dir.'/files/'.$file)||!hash_equals($hash,hash_file('sha256',$dir.'/files/'.$file)))fail('Archivo no disponible o alterado',409);download($r['name'],file_get_contents($dir.'/files/'.$file),'application/pdf');
+ if(!is_string($hash)||!preg_match('/^[a-f0-9]{64}$/D',$hash))fail('Huella de firma no disponible',409);download($r['name'],private_document_require($dir,$file,$hash),'application/pdf');
 }
 function pf_ui(array $d,array $cfg,string $cid):void{
  $role=$_SESSION['role']??'';if(!in_array($role,['admin','tutor','company','director','signer','business_tutor'],true))fail('Acceso no autorizado',403);$actor=pf_actor($d,$cfg);
@@ -576,7 +576,7 @@ function cv_action(array &$d,string $dir):string{
 }
 function cv_download(array $d,string $dir):never{
  $mid=(string)($_GET['e']??'');$id=(string)($_GET['id']??'');$r=$d['agreements'][$mid][$id]??null;if(!$r||!cv_access($d,$mid)||(!in_array($_SESSION['role']??'',['admin','tutor'],true)&&empty($r['shared'])))fail('Convenio no autorizado',403);
- if(!preg_match('/^[a-f0-9]{24}$/D',$id)||!is_file($dir.'/files/'.$id))fail('Archivo no encontrado',404);download($r['name'],file_get_contents($dir.'/files/'.$id),'application/pdf');
+ download($r['name'],private_document_require($dir,$id,$r['sha256']??null),'application/pdf');
 }
 function cv_panel(array $d,string $mid,bool $manage=false):void{
  if(!cv_access($d,$mid))return;$role=$_SESSION['role']??'';$manage=$manage&&$role==='admin';$rs=$d['agreements'][$mid]??[];echo '<section class="card"><h2>Convenios y vigencia</h2><p>Documentación de la empresa independiente del curso académico. Aviso de renovación desde 90 días antes del vencimiento.</p>';

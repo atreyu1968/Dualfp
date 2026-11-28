@@ -201,3 +201,24 @@ try{
  $o=di_file_orphans($root,$inv['refs']);rc_check($o['complete']&&$o['count']===1&&$o['sample']===[$orphan],'Inventario distingue huerfano de lote temporal y versiones rechazadas');
  rc_check(di_file_check($root,'../invalid',[])===['Referencia inválida'],'Rechaza identificadores no seguros');
 }finally{foreach(glob($root.'/*')?:[] as $f)unlink($f);rmdir($root);}
+
+$pw=password_hash('fictional-test-password',PASSWORD_DEFAULT);$cfgTest=['admin_email'=>'admin@example.invalid','admin_password_hash'=>$pw];
+$testData=['accounts'=>['acct'=>['role'=>'company','company'=>'company-a','hash'=>$pw]]];
+$sess=['role'=>'company','company'=>'company-a','account'=>'acct','credential'=>hash('sha256',$pw)];
+rc_check(auth_session_valid($testData,$cfgTest,$sess),'Sesion vigente con identidad y rol coincidentes');
+$testData['accounts']['acct']['company']='company-b';rc_check(!auth_session_valid($testData,$cfgTest,$sess),'Cambio de empresa invalida sesion');
+$testData['accounts']['acct']['company']='company-a';$testData['accounts']['acct']['role']='tutor';rc_check(!auth_session_valid($testData,$cfgTest,$sess),'Cambio de rol invalida sesion');
+unset($testData['accounts']['acct']);rc_check(!auth_session_valid($testData,$cfgTest,$sess),'Cuenta revocada invalida sesion');
+rc_check(auth_session_valid($testData,$cfgTest,['role'=>'tutor','admin_tutor_mode'=>true,'credential'=>hash('sha256',$pw)]),'Modo docente administrativo conserva identidad');
+$_SESSION=['role'=>'company','company'=>$e];
+$common=['scope'=>'course_common','course'=>$c,'company'=>'','student'=>'','shared'=>true];
+rc_check(common_doc_access($d,$common),'Empresa asignada accede documento comun vigente');
+$common['replaced_by']='new';rc_check(!common_doc_access($d,$common)&&!common_doc_active($common),'Documento comun sustituido queda restringido');
+$_SESSION=['role'=>'admin'];rc_check(common_doc_access($d,$common),'Centro conserva documento comun sustituido');
+$tmp=sys_get_temp_dir().'/dualfp-security-'.uid();mkdir($tmp,0700);mkdir($tmp.'/files',0700);
+try{
+ $id=str_repeat('a',24);$sym=str_repeat('b',24);file_put_contents($tmp.'/files/'.$id,'test');symlink($tmp.'/files/'.$id,$tmp.'/files/'.$sym);
+ rc_check(private_document_bytes($tmp,$id,hash('sha256','test'))==='test','Lectura privada verifica contenido devuelto');
+ rc_check(private_document_bytes($tmp,$id,hash('sha256','bad'))===null,'Lectura bloquea contenido alterado');
+ rc_check(private_document_bytes($tmp,$sym)===null&&private_document_bytes($tmp,'../invalid')===null,'Lectura bloquea enlaces simbolicos y rutas invalidas');
+}finally{foreach(glob($tmp.'/files/*')?:[] as $f)unlink($f);rmdir($tmp.'/files');rmdir($tmp);}
