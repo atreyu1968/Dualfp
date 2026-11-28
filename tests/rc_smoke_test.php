@@ -56,4 +56,10 @@ ga_record_change($d,$c,'A02',['company'=>$e],['company'=>$e],'Ficha individual')
 rc_check(count($d['group_assignment_history'][$c]['A02'])===1,'No registra cambios inexistentes');
 $rev=ga_student_revision($d['students'][$c]['A01']);$d['students'][$c]['A01']['notes']='Cambio concurrente';rc_check($rev!==ga_student_revision($d['students'][$c]['A01']),'Revision de ficha individual');
 $rev=ga_assign_revision($d,$c,$g);$d['links'][$c][$e]['confirmed']=4;rc_check($rev!==ga_assign_revision($d,$c,$g),'Revision detecta cambios de capacidad');
+$d['students'][$c]['A01']['company']=$e;$d['docs']['TEST_ARCHIVE']=['course'=>$c,'student'=>'A01','company'=>$e,'shared'=>true];$d['signature_requests']['TEST_ARCHIVE']=['course'=>$c,'student'=>'A01','company'=>$e,'state'=>'Pendiente'];$d['internal_messages']['TEST_ARCHIVE']=['course'=>$c,'student'=>'A01','company'=>$e];
+ga_record_change($d,$c,'A01',['company'=>$e],['company'=>'T2'],'Prueba');
+rc_check(!empty($d['docs']['TEST_ARCHIVE']['assignment_archived_at'])&&!empty($d['signature_requests']['TEST_ARCHIVE']['assignment_archived_at'])&&!empty($d['internal_messages']['TEST_ARCHIVE']['assignment_archived_at']),'Archivo de accesos al reasignar sin eliminar originales');
+rc_check(!ga_document_current($d,$d['docs']['TEST_ARCHIVE']),'Documento archivado no se reactiva al regresar a la empresa');
+$_SESSION=['role'=>'company','company'=>$e];rc_check(!auth_doc($d,$d['docs']['TEST_ARCHIVE']),'Empresa no accede al documento archivado');
+$_SESSION=['role'=>'admin'];rc_check(auth_doc($d,$d['docs']['TEST_ARCHIVE']),'Centro conserva acceso historico');
 echo "Prueba RC finalizada".PHP_EOL;

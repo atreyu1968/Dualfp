@@ -47,6 +47,7 @@ function pf_actor(array $d,array $cfg):string {return ($_SESSION['role']??'')===
 function pf_scope(array $d,array $r):bool{
  $role=$_SESSION['role']??'';$cid=$r['course'];$eid=$r['company'];$aid=pf_actor($d,[]);
  if($role==='admin')return true;
+ if(!empty($r['assignment_archived_at'])&&!in_array($role,['tutor','director'],true))return false;
  if($role==='business_tutor')return !empty($r['student'])&&bt_student($d,bt_current($d),$cid,$r['student'],$eid)&&in_array($aid,array_column($r['signers'],'account'),true);
  if($role==='director'||$role==='signer')return in_array($aid,array_column($r['signers'],'account'),true)&&($role==='director'||(($d['accounts'][$aid]['course']??'')===$cid&&($d['accounts'][$aid]['student']??'')===($r['student']??'')&&($d['students'][$cid][$r['student']]['company']??null)===$eid));
  if($role==='tutor')return isset($d['links'][$cid][$eid])&&isset(tutor_groups($d,$cid)[$d['links'][$cid][$eid]['group']]);
@@ -71,7 +72,7 @@ function pf_action(string $action,array &$d,array $cfg,string $dir):void{
  }
  if($action==='pf_revoke'){require_admin();$aid=field('account');if(!in_array($d['accounts'][$aid]['role']??'',['director','signer'],true))fail('Cuenta inválida');unset($d['accounts'][$aid]);foreach($d['resets'] as $k=>$r)if($r['account']===$aid)unset($d['resets'][$k]);audit($d,'Acceso al portafirmas revocado');return;}
  if($action==='pf_create'){
-  if(!in_array($role,['admin','tutor'],true))fail('Acceso no autorizado',403);$docid=field('doc');$doc=$d['docs'][$docid]??null;if(!$doc||!dv_active($doc)||($doc['scope']??'')==='course_common'||!auth_doc($d,$doc))fail('Documento no autorizado',403);$cid=$doc['course'];editable($d,$cid);if($role==='tutor'&&$cid!==$d['settings']['active'])fail('Curso histórico',403);
+  if(!in_array($role,['admin','tutor'],true))fail('Acceso no autorizado',403);$docid=field('doc');$doc=$d['docs'][$docid]??null;if(!$doc||!dv_active($doc)||($doc['scope']??'')==='course_common'||!auth_doc($d,$doc))fail('Documento no autorizado',403);$cid=$doc['course'];if(!ga_document_current($d,$doc))fail('Documento de una asignación anterior. Cree un nuevo expediente para la colaboración vigente.',409);editable($d,$cid);if($role==='tutor'&&$cid!==$d['settings']['active'])fail('Curso histórico',403);
   $path=$dir.'/files/'.$docid;if(!is_file($path)||(new finfo(FILEINFO_MIME_TYPE))->file($path)!=='application/pdf')fail('Solo PDF');if(!empty($doc['complementary'])&&($doc['review_state']??'')!=='Validado')fail('Valide primero el documento complementario');
   $opts=pf_accounts($d,$doc);$ids=$_POST['signers']??[];if(!is_array($ids)||!$ids||count($ids)>10)fail('Seleccione firmantes');$signers=[];foreach(array_unique($ids) as $aid){if(!is_string($aid)||!isset($opts[$aid]))fail('Firmante no autorizado');$a=$d['accounts'][$aid];$signers[]=['account'=>$aid,'name'=>$a['name']??$a['email'],'email'=>$a['email'],'role'=>$a['role']??'company','state'=>'Pendiente'];}
   foreach($d['signature_requests']??[] as $r)if($r['doc']===$docid&&!in_array($r['state'],['Cancelado','Devuelto','Rechazado'],true))fail('Ya existe un circuito para este documento');
@@ -79,6 +80,7 @@ function pf_action(string $action,array &$d,array $cfg,string $dir):void{
   $id=uid();$d['signature_requests'][$id]=['doc'=>$docid,'course'=>$cid,'company'=>$doc['company'],'student'=>$doc['student']??'','name'=>$doc['name'],'category'=>$doc['category'],'original_hash'=>hash_file('sha256',$path),'current'=>$docid,'current_hash'=>hash_file('sha256',$path),'created'=>date(DATE_ATOM),'created_by'=>$actor,'deadline'=>$deadline,'note'=>field('note',2000),'paper'=>field('paper')==='yes','state'=>'Pendiente','signers'=>$signers,'versions'=>[]];audit($d,'Solicitud de firma creada',$cid,$doc['company']);save_db($dir,$d);pf_notify($d['signature_requests'][$id],$cfg,$dir);flash('Circuito creado. Firma externa con certificado; comprobación pendiente.');pf_redirect();
  }
  $r=$d['signature_requests'][$id]??null;if(!$r||!pf_scope($d,$r))fail('Solicitud no autorizada',403);editable($d,$r['course']);if($role!=='admin'&&$r['course']!==$d['settings']['active'])fail('Curso histórico',403);
+ if($action!=='pf_cancel'&&!ga_document_current($d,$r))fail('Circuito de una asignación anterior: solo puede consultarse o cancelarse por el centro.',409);
  $i=pf_pending($r);$mine=$i!==null&&$r['signers'][$i]['account']===$actor&&$r['state']==='Pendiente';
  if($action==='pf_submit'){
   if(!$mine)fail('No es su turno de firma',403);$method=field('method');if(!in_array($method,['certificate','paper'],true)||($method==='paper'&&!$r['paper']))fail('Método no admitido');if($method==='paper'&&$r['versions']&&array_filter($r['versions'],fn($v)=>$v['method']==='certificate'))fail('No escanee un PDF con firmas electrónicas previas');
@@ -143,6 +145,7 @@ function msg_scope(array $d,array $t):bool{
  $role=$_SESSION['role']??'';$aid=msg_actor();$cid=$t['course'];$eid=$t['company']??'';
  if(!$aid||!isset($d['courses'][$cid]))return false;
  if($role==='admin')return true;
+ if(!empty($t['assignment_archived_at'])&&!in_array($role,['tutor','director'],true))return false;
  if($role==='business_tutor')return !empty($t['student'])&&bt_student($d,bt_current($d),$cid,$t['student'],$eid)&&in_array($aid,$t['participants']??[],true);
  if($role==='director'||$role==='signer'){
   $r=$d['signature_requests'][$t['request']??'']??null;
@@ -169,7 +172,7 @@ function msg_name(array $d,string $aid,string $fallback='Usuario'):string{
  if($aid==='admin')return 'Administración / tutor del centro';$a=$d['accounts'][$aid]??null;if(!$a)return $fallback;
  return (string)($a['name']??(($a['role']??'')==='company'?($d['companies'][$a['company']]['name']??'Empresa'):'Usuario'));
 }
-function msg_writable(array $d,array $t):bool{return msg_scope($d,$t)&&empty($d['courses'][$t['course']]['closed'])&&$t['course']===$d['settings']['active']&&empty($t['closed']);}
+function msg_writable(array $d,array $t):bool{return ga_document_current($d,$t)&&msg_scope($d,$t)&&empty($d['courses'][$t['course']]['closed'])&&$t['course']===$d['settings']['active']&&empty($t['closed']);}
 function msg_url(string $id='',string $cid=''):string{return '?'.http_build_query(array_filter(['v'=>'messages','c'=>$cid,'thread'=>$id],fn($v)=>$v!==''));}
 function msg_unread(array $d,array $t):int{if(!msg_scope($d,$t))return 0;$aid=msg_actor();$last=(int)($t['read'][$aid]??0);$n=0;foreach($t['messages']??[] as $i=>$m)if($i>=$last&&$m['from']!==$aid)$n++;return $n;}
 function msg_total(array $d):int{$n=0;foreach($d['internal_messages']??[] as $t)$n+=msg_unread($d,$t);return $n;}
@@ -503,6 +506,7 @@ function gd_group_panel(array $d,string $cid,string $gid):void{
 /* Document replacement preserves original bytes and signature history. */
 function dv_active(array $doc):bool{return empty($doc['replaced_by'])&&empty($doc['withdrawn']);}
 function dv_can_replace(array $d,array $doc):bool{
+ if(!ga_document_current($d,$doc))return false;
  $role=$_SESSION['role']??'';return in_array($role,['admin','tutor'],true)&&($doc['scope']??'')!=='course_common'&&dv_active($doc)&&auth_doc($d,$doc)&&$doc['course']===$d['settings']['active']&&empty($d['courses'][$doc['course']]['closed']);
 }
 function dv_pending(array $d,string $id):bool{foreach($d['signature_requests']??[] as $r)if($r['doc']===$id&&in_array($r['state'],['Pendiente','En revisión'],true))return true;return false;}
@@ -1160,6 +1164,7 @@ function ga_geo_overview(array $d,string $cid,string $gid,array $links,array $st
 function ga_record_change(array &$d,string $cid,string $sid,array $before,array $after,string $source):void{
  $keys=['company','site','tutor'];$old=[];$new=[];foreach($keys as $k){$old[$k]=(string)($before[$k]??'');$new[$k]=(string)($after[$k]??'');}
  if($old===$new)return;
+ if($old['company']!==''&&$old['company']!==$new['company'])ga_archive_assignment_access($d,$cid,$sid,$old['company']);
  $d['group_assignment_history'][$cid][$sid][]=['at'=>date(DATE_ATOM),'actor'=>ct_owner(),'before'=>$old,'after'=>$new,'source'=>$source];
 }
 
@@ -1207,4 +1212,16 @@ function di_service_ui(array $d,array $cfg):void{
  echo '<div class="workspace"><section class="card"><h2>Diagnóstico de correo y tareas programadas</h2><p>Indicadores de configuración y ejecución. No prueban la entrega de correo ni la activación del temporizador.</p><div class="metrics">';panel_metric('Correo configurado',mail_ready($cfg)?'Sí':'No');panel_metric('Modo de correo',($cfg['mail_mode']??'')==='test'?'Prueba':'Producción');panel_metric('Trabajador',$status);echo '</div><table><tbody>';
  foreach(['Último inicio'=>$w['started']??'Sin registro','Última ejecución completada'=>$last?:'Sin registro','Última tarea completada'=>$w['task']??'Sin registro','Estado último intento'=>$w['state']??'Sin registro','Campañas automáticas'=>!empty($d['campaign_settings']['enabled'])?'Habilitadas':'Deshabilitadas','Avisos automáticos'=>!empty($d['notification_settings']['enabled'])?'Habilitados':'Deshabilitados'] as $label=>$value)echo '<tr><th>'.h($label).'</th><td>'.h($value).'</td></tr>';
  echo '</tbody></table><p>La alerta de antigüedad se activa tras 15 minutos sin una ejecución completada. No se muestran claves API ni destinatarios.</p></section></div>';
+}
+
+
+/* Retain original files and signatures, but never reactivate external access by reassigning a student back. */
+function ga_document_current(array $d,array $record):bool{
+ if(!empty($record['assignment_archived_at']))return false;
+ $sid=(string)($record['student']??'');if($sid==='')return true;
+ $cid=(string)($record['course']??'');$lid=(string)($record['company']??'');
+ return $lid!==''&&($d['students'][$cid][$sid]['company']??null)===$lid;
+}
+function ga_archive_assignment_access(array &$d,string $cid,string $sid,string $lid):void{
+ $at=date(DATE_ATOM);foreach(['docs','signature_requests','internal_messages'] as $collection){foreach($d[$collection]??[] as $id=>$r){if(($r['course']??'')!==$cid||($r['student']??'')!==$sid||($r['company']??'')!==$lid||!empty($r['assignment_archived_at']))continue;$d[$collection][$id]['assignment_archived_at']=$at;$d[$collection][$id]['assignment_archived_by']=ct_owner();}}
 }
