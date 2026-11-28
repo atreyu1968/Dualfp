@@ -1,4 +1,4 @@
-import json, shutil, socket, subprocess, sys, tempfile, time
+import hashlib, json, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 from datetime import date, timedelta
 import requests
@@ -36,9 +36,24 @@ with tempfile.TemporaryDirectory() as td:
    d['accounts']={'teacher':{'name':'Docente','email':'teacher@example.org','hash':ph,'role':'tutor','grants':{c:[g]}},'cotutor':{'name':'Cotutor','email':'cotutor@example.org','hash':ph,'role':'tutor','grants':{c:[g]}},'company':{'email':'company@example.org','hash':ph,'role':'company','company':e1},'bt':{'name':'Tutor empresa','email':'bt@example.org','hash':ph,'role':'business_tutor','company':e1,'business_tutor':'t1'}}
    d['cotutor_roles']={c:{g:{'cotutor':{'role':'cotutor'}}}}
    d['feoe_calendar']={c:{'groups':{g:{'week':{str(i):360 for i in range(1,8)}},'g2':{'week':{str(i):360 for i in range(1,8)}}},'closed_days':{closed:'Festivo ficticio'}}}
-   d['docs']={'archived':{'course':c,'company':e1,'student':'A01','shared':True,'category':'Prueba','name':'ARCHIVO_RESERVADO.pdf','assignment_archived_at':'2026-01-01'}}
+   archived, own, foreign, common, replaced, corrupt, missing = [ch*24 for ch in 'abcdef0']
+   payload=b'prueba documental ficticia'
+   digest=hashlib.sha256(payload).hexdigest()
+   def doc(company,student,name,**extra):
+    return dict(course=c,company=company,student=student,shared=True,category='Plan formativo',name=name,size=len(payload),sha256=digest,at='2026-01-01T10:00:00+00:00',by='admin',review_state='Validado',**extra)
+   d['docs']={
+    archived:doc(e1,'A01','ARCHIVO_RESERVADO.pdf',assignment_archived_at='2026-01-01'),
+    own:doc(e1,'A01','PROPIO.pdf'),
+    foreign:doc(e2,'A02','AJENO.pdf'),
+    common:doc('','','COMUN.pdf',scope='course_common'),
+    replaced:doc('','','COMUN_ANTERIOR.pdf',scope='course_common',replaced_by=common),
+    corrupt:doc(e1,'A01','ALTERADO.pdf'),
+    missing:doc(e1,'A01','AUSENTE.pdf'),
+   }
    (data/'data.json').write_text(json.dumps(d))
-   (data/'files').mkdir(exist_ok=True);(data/'files'/'archived').write_bytes(b'prueba')
+   (data/'files').mkdir(exist_ok=True)
+   for fid in [archived,own,foreign,common,replaced]:(data/'files'/fid).write_bytes(payload)
+   (data/'files'/corrupt).write_bytes(b'contenido alterado')
    sessions={}
    for role in ['teacher','cotutor','company','bt']:
     s=requests.Session();post(s,'login',email=role+'@example.org',password=pw);sessions[role]=s
@@ -51,8 +66,23 @@ with tempfile.TemporaryDirectory() as td:
    for role in ['teacher','cotutor']:
     s=sessions[role];check(get(s,'fc_group_export',c=c,g=g).status_code==200,role+' grupo autorizado');check(get(s,'fc_group_export',c=c,g='g2').status_code==403,role+' grupo ajeno')
    for role in ['company','bt']:
-    s=sessions[role];check(get(s,'fc_group_export',c=c,g=g).status_code==403,role+' informe colectivo denegado');check(get(s,'download',id='archived').status_code==403,role+' documento archivado denegado')
+    s=sessions[role];check(get(s,'fc_group_export',c=c,g=g).status_code==403,role+' informe colectivo denegado');check(get(s,'download',id=archived).status_code==403,role+' documento archivado denegado')
    bt=sessions['bt'];check('ARCHIVO_RESERVADO.pdf' not in get(bt,'business_tutor',c=c).text,'metadatos archivados no visibles')
+   # Exercise actual valid document IDs; a rejection must not merely be caused by invalid syntax.
+   for role,s in [('admin',a),*sessions.items()]:
+    r=get(s,'download',id=own);check(r.status_code==200 and r.content==payload,role+' descarga propia exacta')
+    r=get(s,'download',id=common);check(r.status_code==200 and r.content==payload,role+' documento comun vigente')
+    if role!='admin':
+     check(get(s,'download',id=foreign).status_code==403,role+' descarga de grupo o empresa ajena denegada')
+     r=get(s,'integrity',c=c,filecheck=1);check('Integridad física de documentos' not in r.text and 'Centro de administración técnica' not in r.text,role+' diagnostico tecnico no accesible')
+    if role in ['company','bt']:
+     check(get(s,'download',id=replaced).status_code==403,role+' documento comun sustituido denegado')
+    check(get(s,'download',id=corrupt).status_code==409,role+' contenido alterado bloqueado')
+    check(get(s,'download',id=missing).status_code==409,role+' documento ausente bloqueado')
+   for fid in [archived,replaced]:
+    r=get(a,'download',id=fid);check(r.status_code==200 and r.content==payload,'administrador conserva version historica')
+   check(get(requests.Session(),'download',id=own).status_code==403,'descarga anonima denegada')
+
    post(bt,'at_save',expect=409,c=c,student='A01',day=closed,status='Asistencia',minutes=360,note='')
    post(bt,'at_save',expect=409,c=c,student='A01',day=day,status='Asistencia',minutes=361,note='')
    post(bt,'at_save',expect=403,c=c,student='A02',day=day,status='Asistencia',minutes=360,note='')
@@ -62,6 +92,14 @@ with tempfile.TemporaryDirectory() as td:
    post(sessions['teacher'],'fc_closed',expect=403,c=c,day=day,reason='No autorizado')
    post(sessions['teacher'],'fc_student',expect=403,c=c,student='A02',day=day,minutes=0,reason='No autorizado')
    post(bt,'fc_student',expect=403,c=c,student='A01',day=day,minutes=0,reason='No autorizado')
+   # Change only the isolated fixture, preserving the existing password hash.
+   before=db();before['accounts']['company']['company']=e2
+   (data/'data.json').write_text(json.dumps(before))
+   r=get(sessions['company'],'download',id=own)
+   check(r.url.endswith('?v=login') and r.content!=payload,'cambio de empresa invalida sesion HTTP existente')
+   before=db();del before['accounts']['teacher'];(data/'data.json').write_text(json.dumps(before))
+   r=get(sessions['teacher'],'download',id=own)
+   check(r.url.endswith('?v=login') and r.content!=payload,'revocacion docente invalida sesion HTTP existente')
    log.seek(0);errors=log.read();check(not any(x in errors for x in ('PHP Fatal error','PHP Warning','PHP Parse error')),'sin errores PHP')
   finally:srv.terminate();srv.wait(timeout=5)
 print('TOTAL',count)
