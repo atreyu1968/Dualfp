@@ -433,3 +433,32 @@ function sd_ui(array $d,string $cid):void{
   $all=$d['companies'];uasort($all,fn($a,$b)=>strcasecmp($a['name'],$b['name']));foreach($all as $id=>$e){if(!company_active($d,(string)$id))continue;$n=array_sum(array_column(company_links($d,$cid,(string)$id),'confirmed'));echo '<tr><td>'.h($e['name']).'</td><td>'.h($e['trade_name']??'').'</td><td>'.h($e['zone']??'').'</td><td>'.h($e['sector']??'').'</td><td>'.h((string)$n).'</td><td><a href="'.h($url.'&e='.rawurlencode((string)$id)).'">Abrir ficha</a></td></tr>';}echo '</tbody></table></div></section>';
  }echo '</div>';
 }
+
+function common_doc_categories():array{return ['Seguro escolar','Seguro de accidentes','Seguro de responsabilidad civil','Modelo de parte de accidente','Protocolo de actuación ante accidentes','Prevención de riesgos','Información general FEOE','Otro documento común'];}
+function common_doc_action(string $action,array &$d,string $dir):string{
+ require_admin();$cid=field('c');editable($d,$cid);if($cid!==$d['settings']['active'])fail('Solo se puede publicar en el curso vigente',403);$back='?v=documents&c='.rawurlencode($cid);
+ if($action==='common_doc_withdraw'){
+  $id=field('doc');$doc=$d['docs'][$id]??null;if(!$doc||$doc['course']!==$cid||!common_doc_active($doc))fail('Documento común no válido');
+  $d['docs'][$id]['withdrawn']=date(DATE_ATOM);$d['docs'][$id]['shared']=false;audit($d,'Documento común retirado · '.$id,$cid);flash('Documento retirado de los portales empresariales.');return $back;
+ }
+ if($action!=='common_doc_upload')fail('Acción desconocida',404);
+ $category=field('category');$title=field('title',200);$note=field('note',1000);
+ if(!in_array($category,common_doc_categories(),true)||$title===''||field('confirm')!=='yes')fail('Confirme que el documento es común y no contiene datos personales ni información reservada');
+ $f=$_FILES['file']??null;if(!$f||$f['error']!==UPLOAD_ERR_OK||$f['size']<1||$f['size']>10*1024*1024||!is_uploaded_file($f['tmp_name']))fail('Archivo no válido o superior a 10 MB');
+ $ext=strtolower(pathinfo($f['name'],PATHINFO_EXTENSION));$mime=(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);$allow=['pdf'=>['application/pdf'],'docx'=>['application/zip','application/vnd.openxmlformats-officedocument.wordprocessingml.document'],'odt'=>['application/zip','application/vnd.oasis.opendocument.text']];if(!isset($allow[$ext])||!in_array($mime,$allow[$ext],true))fail('Solo PDF, DOCX u ODT');
+ $hash=hash_file('sha256',$f['tmp_name']);foreach($d['docs'] as $doc)if($doc['course']===$cid&&common_doc_active($doc)&&($doc['sha256']??'')===$hash)fail('Este archivo ya está publicado para todo el curso');
+ $previous=field('replace');if($previous!==''){$old=$d['docs'][$previous]??null;if(!$old||$old['course']!==$cid||!common_doc_active($old)||$old['category']!==$category)fail('Seleccione una versión anterior válida de la misma categoría');}
+ $id=uid();if(!move_uploaded_file($f['tmp_name'],$dir.'/files/'.$id))fail('No se pudo guardar el archivo',500);chmod($dir.'/files/'.$id,0600);
+ $d['docs'][$id]=['scope'=>'course_common','course'=>$cid,'company'=>'','student'=>'','name'=>basename($f['name']),'title'=>$title,'category'=>$category,'note'=>$note,'shared'=>true,'review_state'=>'Validado','required_action'=>'','complementary'=>false,'size'=>$f['size'],'at'=>date(DATE_ATOM),'by'=>'admin','sha256'=>$hash,'replaces'=>$previous];
+ if($previous!==''){$d['docs'][$previous]['withdrawn']=date(DATE_ATOM);$d['docs'][$previous]['shared']=false;$d['docs'][$previous]['replaced_by']=$id;}
+ audit($d,'Documento común publicado · '.$id,$cid);flash('Documento disponible para todas las empresas con alumnado asignado.');return $back;
+}
+function common_doc_panel(array $d,string $cid,bool $manage=false):void{
+ $role=$_SESSION['role']??'';$manage=$manage&&$role==='admin'&&$cid===$d['settings']['active']&&empty($d['courses'][$cid]['closed']);
+ $docs=[];$old=[];foreach($d['docs']??[] as $id=>$doc)if($doc['course']===$cid&&($doc['scope']??'')==='course_common'&&common_doc_access($d,$doc)){if(common_doc_active($doc))$docs[$id]=$doc;else $old[$id]=$doc;}
+ echo '<section class="card"><h2>Documentación común del curso</h2><p>Seguros, modelos de partes de accidente y protocolos generales. Una sola copia para todas las empresas con alumnado asignado.</p>';
+ if(!$docs)echo '<p>No hay documentos comunes publicados.</p>';
+ foreach($docs as $id=>$doc){echo '<div class="record-toolbar"><div><strong>'.h($doc['title']??$doc['name']).'</strong><small>'.h($doc['category'].' · '.substr($doc['at'],0,10)).'</small><p>'.h($doc['note']??'').'</p></div><a class="button secondary" href="?v=download&amp;id='.h($id).'">Descargar</a>';if($manage){form_start('common_doc_withdraw',['c'=>$cid,'doc'=>$id]);end_form('Retirar publicación');}echo '</div>';}
+ if($manage){echo '<h3>Publicar o sustituir documento común</h3>';form_start('common_doc_upload',['c'=>$cid],true);$cats=common_doc_categories();select_field('category','Tipo documental',array_combine($cats,$cats));input('title','Título del documento','','text',true);area('note','Instrucciones generales');$opts=[''=>'Nueva publicación'];foreach($docs as $id=>$doc)$opts[$id]=$doc['category'].' · '.$doc['title'];select_field('replace','Sustituir versión anterior (opcional)',$opts);echo '<label>Archivo (PDF, DOCX u ODT, hasta 10 MB)<input type="file" name="file" accept=".pdf,.docx,.odt" required></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo que es documentación general, no contiene datos personales ni información reservada y puede compartirse con todas las empresas del curso.</label>';end_form('Publicar para todas las empresas');if($old){echo '<details><summary>Versiones retiradas</summary>';foreach($old as $id=>$doc)echo '<p>'.h($doc['title']??$doc['name']).' · <a href="?v=download&amp;id='.h($id).'">Descargar versión archivada</a></p>';echo '</details>';}}
+ echo '</section>';
+}
