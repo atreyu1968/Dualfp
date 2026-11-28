@@ -27,6 +27,8 @@ APACHE=0
 TIMER=0
 MAINT=0
 MUTATING=0
+NEW_FILES=()
+DATA_LOCK=0
 cleanup() {
   rc=$?
   trap - EXIT
@@ -40,13 +42,14 @@ cleanup() {
         rm -rf -- "$WORK"
         exit 1
       fi
-      tar -xzf "$BACKUP" -C / var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer
+      fpdual_restore_code / "$BACKUP" "${NEW_FILES[@]}"
       if (( $? != 0 )); then
         echo 'Fallo de restauracion. Servicios detenidos; revise la copia privada.' >&2
         rm -rf -- "$WORK"
         exit 1
       fi
     fi
+    if (( DATA_LOCK )); then flock -u 9; exec 9>&-; DATA_LOCK=0; fi
     systemctl daemon-reload || rc=1
     if (( APACHE )); then systemctl start apache2 || rc=1; fi
     if (( TIMER )); then systemctl start fpdual-worker.timer || rc=1; fi
@@ -60,6 +63,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 git clone --depth 1 --branch main https://github.com/atreyu1968/Dualfp.git "$WORK/source"
 cd "$WORK/source"
+source ubuntu/backup-lib.sh
 REV=$(git rev-parse HEAD)
 FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
 for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer; do
@@ -95,14 +99,20 @@ if [[ "$state" == active || "$state" == activating || "$state" == deactivating ]
   exit 1
 fi
 systemctl stop apache2
+# Respect the application lock even when another local process is using the store.
+[[ -e /var/lib/fpdual/lock ]] || runuser -u www-data -- touch /var/lib/fpdual/lock
+exec 9<>/var/lib/fpdual/lock
+flock -x -w 60 9 || { echo 'Almacen ocupado; actualizacion cancelada.' >&2; exit 1; }
+DATA_LOCK=1
 install -d -o root -g root -m 0700 /var/backups/fpdual
 BACKUP=$(mktemp /var/backups/fpdual/update-XXXXXXXX.tar.gz)
 chmod 0600 "$BACKUP"
-tar -czf "$BACKUP" -C / etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer
-tar -tzf "$BACKUP" >/dev/null
+fpdual_backup_create / "$BACKUP" etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer
 BACKUP_VERIFIED_AT=$(date +%s)
 BACKUP_BYTES=$(stat -c %s -- "$BACKUP")
 echo "Copia privada: $BACKUP"
+for f in "${FILES[@]}" postal-tenerife.csv; do [[ -e "/var/www/fpdual/$f" || -L "/var/www/fpdual/$f" ]] || NEW_FILES+=("var/www/fpdual/$f"); done
+for f in revision backup-status.json; do [[ -e "/usr/local/lib/fpdual/$f" || -L "/usr/local/lib/fpdual/$f" ]] || NEW_FILES+=("usr/local/lib/fpdual/$f"); done
 MUTATING=1
 for f in "${FILES[@]}"; do install -o root -g root -m 0644 "$f" /var/www/fpdual/; done
 # Obtain the public reference catalogue without transferring any personal data.
@@ -116,9 +126,7 @@ for f in /var/www/fpdual/*.php /usr/local/lib/fpdual/worker.php; do php -l "$f" 
 bash ubuntu/landing-assets.sh --check-installed
 apache2ctl configtest
 systemctl daemon-reload
-# No se modifican datos ni configuracion privada. Se restaura el estado anterior de servicios.
-if (( APACHE )); then systemctl start apache2; fi
-if (( TIMER )); then systemctl start fpdual-worker.timer; fi
+# No se modifican datos ni configuracion privada. Publicar metadatos antes de arrancar.
 # Public metadata only; never grant Apache access to the archives.
 printf '%s\n' "$REV" > "$WORK/revision"
 install -o root -g root -m 0644 "$WORK/revision" /usr/local/lib/fpdual/revision
@@ -126,6 +134,11 @@ printf '{"schema":1,"verified_at":%s,"bytes":%s}\n' "$BACKUP_VERIFIED_AT" "$BACK
 STATUS_TMP=$(mktemp /usr/local/lib/fpdual/.backup-status.XXXXXX)
 install -o root -g root -m 0644 "$WORK/backup-status.json" "$STATUS_TMP"
 mv -fT -- "$STATUS_TMP" /usr/local/lib/fpdual/backup-status.json
+flock -u 9
+exec 9>&-
+DATA_LOCK=0
+if (( APACHE )); then systemctl start apache2; fi
+if (( TIMER )); then systemctl start fpdual-worker.timer; fi
 MUTATING=0
 MAINT=0
 echo "Actualizacion completada: $REV"

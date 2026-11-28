@@ -31,3 +31,5 @@ for suite in "${suites[@]}"; do
 done
 printf 'Resultado: %s/%s suites aprobadas; %s fallidas.\n' "$passed" "${#suites[@]}" "$failed"
 (( failed == 0 ))
+echo '=== Prueba aislada de copia y restauracion ==='
+bash tests/backup_test.sh

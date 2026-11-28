@@ -32,3 +32,6 @@ La ejecución 46198628361 superó PHP y las nuevas comprobaciones de convenios, 
 
 ## Estabilización E7: interfaz
 La revisión 579c44398b4ca6cfa1ca469a91fabcc82dea0ae4 superó [las ocho suites PHP y cinco HTTP](https://github.com/atreyu1968/Dualfp/actions/runs/46199122099), incluyendo E3–E6. Se añade un trabajo Chromium/Playwright con perfiles ficticios, escritorio y ancho de móvil, control de foco, acordeón del menú, FAQ de la landing, calculadora de 300 horas y enlace de empleo. El menú móvil cerrado queda inerte y oculto; Escape devuelve el foco y existe una navegación básica sin JavaScript. No constituye una auditoría visual completa ni prueba en dispositivos físicos. Pendiente resultado CI de la revisión E7.
+
+## Estabilización E8: actualización y recuperación
+La revisión E7 cc4a807e82e2d51e46c2a96aaeb986e7d6a81492 superó PHP y HTTP; Chromium comprobó la landing y se detuvo en el acceso inicial. Se corrige el literal PHP de la contraseña ficticia en la configuración del navegador para evitar interpolación del hash bcrypt. Se añade prueba aislada de copia, comparación, extracción, corrupción y rollback de código sin sobreescribir datos nuevos. Se refuerza el actualizador con bloqueo y verificación previa de contenido, limpieza selectiva y publicación de metadatos antes de arrancar. Pendiente CI y prueba real en Ubuntu.
