@@ -636,17 +636,17 @@ function at_scope(array $d,string $cid,string $sid):bool{
 function at_action(array &$d):string{
  $cid=field('c');$sid=field('student');if(!at_scope($d,$cid,$sid)||$cid!==$d['settings']['active'])fail('Alumno no autorizado',403);editable($d,$cid);
  $st=$d['students'][$cid][$sid];$eid=$st['company']??'';if(!$eid||!isset($d['links'][$cid][$eid]))fail('Sin asignación');
- $day=field('day');if(!cv_date($day)||$day>date('Y-m-d'))fail('Fecha inválida');$status=field('status');if(!in_array($status,['Asistencia','Ausencia justificada','Ausencia no justificada','No lectivo'],true))fail('Estado inválido');
- $minutes=integer('minutes',1440);if(($status==='Asistencia'&&$minutes===0)||($status!=='Asistencia'&&$minutes!==0))fail('Minutos incompatibles con el estado');
+ $day=field('day');if(!cv_date($day)||$day>date('Y-m-d'))fail('Fecha inválida');$planned=fc_minutes($d,$cid,$sid,$day);if(!$planned)fail('Fecha sin jornada FEOE programada',409);$status=field('status');if(!in_array($status,['Asistencia','Ausencia justificada','Ausencia no justificada'],true))fail('Estado inválido');
+ $minutes=integer('minutes',1440);if($minutes>$planned)fail('Los minutos superan la jornada programada',409);if(($status==='Asistencia'&&$minutes===0)||($status!=='Asistencia'&&$minutes!==0))fail('Minutos incompatibles con el estado');
  $note=field('note',2000);$old=$d['attendance'][$cid][$sid][$day]??null;$role=$_SESSION['role'];if($role==='business_tutor'&&($old['reviewed']??false))fail('Registro revisado por el centro; solicite corrección',409);
  $r=['company'=>$eid,'tutor'=>$st['tutor']??'','day'=>$day,'status'=>$status,'minutes'=>$minutes,'note'=>$note,'actor'=>ct_owner(),'at'=>date(DATE_ATOM),'reviewed'=>$role!=='business_tutor'];
  if($old)$d['attendance_history'][$cid][$sid][$day][]=$old;$d['attendance'][$cid][$sid][$day]=$r;audit($d,'Registro de asistencia actualizado',$cid,$eid);
  return $role==='business_tutor'?'?v=business_tutor&c='.rawurlencode($cid):panel_url('teacher',$cid,'students',$st['group']).'&sid='.rawurlencode($sid);
 }
 function at_panel(array $d,string $cid,string $sid,bool $ed):void{
- if(!at_scope($d,$cid,$sid))return;$st=$d['students'][$cid][$sid];$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>$r['company']===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??'')));krsort($rows);
+ if(!at_scope($d,$cid,$sid))return;fc_student_ui($d,$cid,$sid,$ed);$st=$d['students'][$cid][$sid];$rows=array_filter($d['attendance'][$cid][$sid]??[],fn($r)=>$r['company']===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??'')));krsort($rows);
  $mins=array_sum(array_column($rows,'minutes'));$verified=array_sum(array_column(array_filter($rows,fn($r)=>!empty($r['reviewed'])),'minutes'));echo '<section class="card"><h3>Asistencia y horas</h3><p>Horas registradas: '.h(number_format($mins/60,2,',','.')).' · Revisadas por el centro: '.h(number_format($verified/60,2,',','.')).'</p><table><thead><tr><th>Fecha</th><th>Estado</th><th>Minutos</th><th>Revisión</th></tr></thead><tbody>';foreach($rows as $r)echo '<tr><td>'.h($r['day']).'</td><td>'.h($r['status']).'</td><td>'.h($r['minutes']).'</td><td>'.(!empty($r['reviewed'])?'Revisado':'Pendiente').'</td></tr>';echo '</tbody></table>';
- if($ed&&!empty($st['company'])){form_start('at_save',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';input('day','Fecha',date('Y-m-d'),'date',true);select_field('status','Estado',array_combine($x=['Asistencia','Ausencia justificada','Ausencia no justificada','No lectivo'],$x));input('minutes','Minutos de formación efectiva',0,'number',true);echo '</div>';area('note','Observaciones');end_form('Guardar / corregir jornada');}echo '</section>';
+ if($ed&&!empty($st['company'])){form_start('at_save',['c'=>$cid,'student'=>$sid]);echo '<div class="fields">';$dates=array_filter(fc_dates($d,$cid,$sid),fn($m,$day)=>$day<=date('Y-m-d'),ARRAY_FILTER_USE_BOTH);$opts=[''=>'Seleccione jornada prevista'];foreach($dates as $day=>$m)$opts[$day]=$day.' · '.$m.' min';select_field('day','Jornada prevista',$opts);select_field('status','Estado',array_combine($x=['Asistencia','Ausencia justificada','Ausencia no justificada'],$x));input('minutes','Minutos de formación efectiva',0,'number',true);echo '</div>';area('note','Observaciones');end_form('Guardar / corregir jornada');}echo '</section>';
 }
 
 
@@ -1224,4 +1224,64 @@ function ga_document_current(array $d,array $record):bool{
 }
 function ga_archive_assignment_access(array &$d,string $cid,string $sid,string $lid):void{
  $at=date(DATE_ATOM);foreach(['docs','signature_requests','internal_messages'] as $collection){foreach($d[$collection]??[] as $id=>$r){if(($r['course']??'')!==$cid||($r['student']??'')!==$sid||($r['company']??'')!==$lid||!empty($r['assignment_archived_at']))continue;$d[$collection][$id]['assignment_archived_at']=$at;$d[$collection][$id]['assignment_archived_by']=ct_owner();}}
+}
+
+/* Individual FEOE planning. Separate from academic assessment. */
+function fc_minutes(array $d,string $cid,string $sid,string $day):int{
+ if(!cv_date($day))return 0;
+ $st=$d['students'][$cid][$sid]??null;if(!$st)return 0;
+ $g=$d['courses'][$cid]['groups'][$st['group']]??[];
+ if(isset($d['feoe_calendar'][$cid]['closed_days'][$day]))return 0;
+ $plan=$d['feoe_calendar'][$cid]['groups'][$st['group']]??[];
+ $individual=$d['feoe_calendar'][$cid]['students'][$sid]??[];
+ if(isset($individual['days'][$day]))return (int)$individual['days'][$day]['minutes'];
+ if(empty($g['start'])||empty($g['end'])||$day<$g['start']||$day>$g['end'])return 0;
+ return (int)($plan['week'][(int)date('N',strtotime($day))]??0);
+}
+function fc_dates(array $d,string $cid,string $sid):array{
+ $st=$d['students'][$cid][$sid]??[];$g=$d['courses'][$cid]['groups'][$st['group']??'']??[];$dates=[];
+ if(cv_date($g['start']??'')&&cv_date($g['end']??'')&&$g['start']<=$g['end']){
+  $day=$g['start'];for($i=0;$i<730&&$day<=$g['end'];$i++,$day=date('Y-m-d',strtotime($day.' +1 day')))if(($m=fc_minutes($d,$cid,$sid,$day))>0)$dates[$day]=$m;
+ }
+ foreach($d['feoe_calendar'][$cid]['students'][$sid]['days']??[] as $day=>$r)if(($m=fc_minutes($d,$cid,$sid,$day))>0)$dates[$day]=$m;ksort($dates);return $dates;
+}
+function fc_group_scope(array $d,string $cid,string $gid):bool{
+ return isset($d['courses'][$cid]['groups'][$gid])&&(($_SESSION['role']??'')==='admin'||(($_SESSION['role']??'')==='tutor'&&isset(tutor_groups($d,$cid)[$gid])));
+}
+function fc_action(string $action,array &$d):string{
+ $cid=field('c');$gid=field('g');$sid=field('student');$role=$_SESSION['role']??'';
+ if($cid!==$d['settings']['active']||!in_array($role,['admin','tutor'],true))fail('Calendario no autorizado',403);editable($d,$cid);
+ $base='?v=courses&c='.rawurlencode($cid);
+ if($action==='fc_closed'){
+  require_admin();$day=field('day');if(!cv_date($day))fail('Fecha inválida');$old=$d['feoe_calendar'][$cid]['closed_days'][$day]??null;
+  if(field('remove')==='yes')unset($d['feoe_calendar'][$cid]['closed_days'][$day]);else{$reason=field('reason',300);if(!$reason)fail('Indique el motivo');$d['feoe_calendar'][$cid]['closed_days'][$day]=$reason;}
+ }elseif($action==='fc_group'){
+  if(!fc_group_scope($d,$cid,$gid))fail('Grupo no autorizado',403);$old=$d['feoe_calendar'][$cid]['groups'][$gid]??null;$week=[];for($i=1;$i<=7;$i++)$week[$i]=integer('w'.$i,720);
+  $d['feoe_calendar'][$cid]['groups'][$gid]=['week'=>$week];
+  $base=$role==='admin'?$base.'&record='.rawurlencode($gid):panel_url('teacher',$cid,'home',$gid);
+ }elseif($action==='fc_student'){
+  if(!at_scope($d,$cid,$sid))fail('Alumno no autorizado',403);$day=field('day');if(!cv_date($day))fail('Fecha inválida');$old=$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null;
+  if(field('remove')==='yes')unset($d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]);else{$reason=field('reason',300);$minutes=integer('minutes',720);if(!$reason)fail('Indique motivo de la excepción');if($minutes&&isset($d['feoe_calendar'][$cid]['closed_days'][$day]))fail('Día no lectivo del centro',409);$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]=['minutes'=>$minutes,'reason'=>$reason];}
+  $base=panel_url('teacher',$cid,'students',$d['students'][$cid][$sid]['group']).'&sid='.rawurlencode($sid);
+ }else fail('Acción inválida',404);
+ $d['feoe_calendar_history'][$cid][]=['action'=>$action,'group'=>$gid,'student'=>$sid,'day'=>$day??'','before'=>$old,'after'=>match($action){'fc_closed'=>$d['feoe_calendar'][$cid]['closed_days'][$day]??null,'fc_group'=>$d['feoe_calendar'][$cid]['groups'][$gid]??null,default=>$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null},'actor'=>ct_owner(),'at'=>date(DATE_ATOM)];
+ audit($d,'Calendario FEOE actualizado',$cid);flash('Calendario guardado. Se conservan los registros de asistencia anteriores.');return $base;
+}
+function fc_closed_ui(array $d,string $cid,bool $ed):void{
+ echo '<section class="card"><h2>Días no lectivos del centro</h2><p>Se excluyen de todas las jornadas individuales. Introduzca los festivos y días no lectivos aplicables al centro.</p>';
+ $rows=$d['feoe_calendar'][$cid]['closed_days']??[];ksort($rows);foreach($rows as $day=>$reason){echo '<p>'.h($day.' · '.$reason).'</p>';if($ed){form_start('fc_closed',['c'=>$cid,'day'=>$day,'remove'=>'yes']);end_form('Retirar exclusión');}}
+ if($ed){form_start('fc_closed',['c'=>$cid]);input('day','Fecha','','date',true);input('reason','Motivo','','text',true);end_form('Añadir día no lectivo');}echo '</section>';
+}
+function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
+ if(!fc_group_scope($d,$cid,$gid))return;$week=$d['feoe_calendar'][$cid]['groups'][$gid]['week']??[];
+ echo '<section class="card"><h2>Jornada semanal FEOE</h2><p>Minutos por día. Cero significa que no hay asistencia a empresa. Se aplica al periodo de inicio y fin del grupo, excluyendo días no lectivos.</p>';
+ if($ed&&$cid===$d['settings']['active']){form_start('fc_group',['c'=>$cid,'g'=>$gid]);echo '<div class="fields">';foreach(['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as $i=>$name)input('w'.($i+1),$name,(int)($week[$i+1]??0),'number',true);echo '</div>';end_form('Guardar planificación semanal');}else foreach($week as $i=>$m)echo '<p>'.h(['','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][$i].': '.$m.' min').'</p>';echo '</section>';
+}
+function fc_student_ui(array $d,string $cid,string $sid,bool $ed):void{
+ $days=fc_dates($d,$cid,$sid);$st=$d['students'][$cid][$sid];$rows=$d['attendance'][$cid][$sid]??[];
+ echo '<section class="card"><h3>Calendario individual FEOE</h3><p>'.h(count($days).' jornadas · '.number_format(array_sum($days)/60,2,',','.').' horas programadas').'</p>';
+ if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';
+ echo '<div class="scroll"><table><thead><tr><th>Fecha</th><th>Minutos previstos</th><th>Asistencia</th></tr></thead><tbody>';
+ foreach($days as $day=>$m){$r=$rows[$day]??[];$valid=($r['company']??null)===($st['company']??'')&&(($_SESSION['role']??'')!=='business_tutor'||($r['tutor']??'')===($st['tutor']??''));echo '<tr><td>'.h($day).'</td><td>'.h($m).'</td><td>'.h($valid?($r['status']??'Pendiente'):'Pendiente').'</td></tr>';}echo '</tbody></table></div>';
+ if($ed&&in_array($_SESSION['role']??'',['admin','tutor'],true)&&$cid===$d['settings']['active']){echo '<h4>Excepciones y recuperaciones</h4>';foreach($d['feoe_calendar'][$cid]['students'][$sid]['days']??[] as $day=>$r){echo '<p>'.h($day.' · '.$r['minutes'].' min · '.$r['reason']).'</p>';form_start('fc_student',['c'=>$cid,'student'=>$sid,'day'=>$day,'remove'=>'yes']);end_form('Restaurar jornada de grupo');}form_start('fc_student',['c'=>$cid,'student'=>$sid]);input('day','Fecha','','date',true);input('minutes','Minutos previstos (0 = cancelar jornada)',0,'number',true);input('reason','Motivo / recuperación','','text',true);end_form('Guardar excepción individual');}echo '</section>';
 }

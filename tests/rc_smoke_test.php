@@ -63,3 +63,14 @@ rc_check(!ga_document_current($d,$d['docs']['TEST_ARCHIVE']),'Documento archivad
 $_SESSION=['role'=>'company','company'=>$e];rc_check(!auth_doc($d,$d['docs']['TEST_ARCHIVE']),'Empresa no accede al documento archivado');
 $_SESSION=['role'=>'admin'];rc_check(auth_doc($d,$d['docs']['TEST_ARCHIVE']),'Centro conserva acceso historico');
 echo "Prueba RC finalizada".PHP_EOL;
+
+$d['courses'][$c]['groups']['g1']['start']='2027-01-04';$d['courses'][$c]['groups']['g1']['end']='2027-01-15';
+$d['feoe_calendar'][$c]['groups']['g1']['week']=[1=>360,3=>420,5=>360];
+$d['feoe_calendar'][$c]['closed_days']['2027-01-06']='Festivo ficticio';
+rc_check(fc_minutes($d,$c,'A01','2027-01-04')===360,'Calendario hereda semana');
+rc_check(fc_minutes($d,$c,'A01','2027-01-05')===0,'Dia sin FEOE excluido');
+rc_check(fc_minutes($d,$c,'A01','2027-01-06')===0,'No lectivo excluido');
+$d['feoe_calendar'][$c]['students']['A01']['days']['2027-01-04']=['minutes'=>0,'reason'=>'Cancelacion'];
+$d['feoe_calendar'][$c]['students']['A01']['days']['2027-01-16']=['minutes'=>240,'reason'=>'Recuperacion'];
+rc_check(fc_minutes($d,$c,'A01','2027-01-04')===0&&fc_minutes($d,$c,'A02','2027-01-04')===360,'Excepcion solo individual');
+rc_check((fc_dates($d,$c,'A01')['2027-01-16']??0)===240,'Recuperacion autorizada fuera de periodo');
