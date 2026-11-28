@@ -183,3 +183,13 @@ tr.needs-reactivation>td{background:#dbeafe!important;color:#1e40af}tr.needs-rea
 
 /* Contact calendar: compact month, status labels remain visible. */
 .agc-calendar{table-layout:fixed;width:100%;min-width:680px}.agc-calendar th{text-align:center}.agc-calendar td{vertical-align:top;height:86px;width:14.285%;padding:5px;border:1px solid #dce5e7}.agc-calendar .agc-empty{background:#f5f7fa}.agc-calendar .agc-today{background:#e4f2ef}.agc-event{display:block;font-size:.75rem;line-height:1.3;padding:4px;margin:3px 0;border-radius:4px;background:#edf2f5;color:#103c46;overflow-wrap:anywhere}.agc-event small{display:block;font-size:.68rem}.agc-done{background:#e1f3e7}.agc-failed{background:#fff0d4}.agc-cancelled{background:#ececec;text-decoration:line-through}.contact-calendar{margin:12px 0}
+
+/* Accessible zebra striping for private record lists; calendar and warning colors retain priority. */
+.private-ui table:not(.agc-calendar)>tbody>tr>td{background-color:#fff;border-bottom:1px solid #d4e0e5}
+.private-ui table:not(.agc-calendar)>tbody>tr:nth-child(even of :not([hidden]))>td{background-color:#e8f0f3}
+.private-ui table:not(.agc-calendar)>tbody>tr:hover>td,.private-ui table:not(.agc-calendar)>tbody>tr:focus-within>td{background-color:#d6e8ed}
+.private-ui #teacher-directory>.record-toolbar{padding:9px 10px;margin:0;border-bottom:1px solid #d4e0e5;background:#fff}
+.private-ui #teacher-directory>.record-toolbar:nth-child(even of .record-toolbar:not([hidden])){background:#e8f0f3}
+.private-ui #teacher-directory>.record-toolbar:hover,.private-ui #teacher-directory>.record-toolbar:focus-within{background:#d6e8ed}
+.private-ui .message-thread:not(.selected):nth-child(even of .message-thread:not([hidden])){background:#e8f0f3}
+.private-ui .message-thread:not(.selected):hover,.private-ui .message-thread:not(.selected):focus-within{background:#d6e8ed}
