@@ -68,3 +68,17 @@ try{
  foreach(glob($dir.'/corporate-cache/*')?:[] as $file)unlink($file);
  if(is_dir($dir.'/corporate-cache'))rmdir($dir.'/corporate-cache');rmdir($dir);
 }
+
+$robots="User-agent: *\nDisallow: /privado/\nAllow: /privado/contacto$\n";
+cs_assert(cs_robots_allowed($robots,$base),'robots permits public page');
+cs_assert(!cs_robots_allowed($robots,$base.'privado/datos'),'robots blocks disallowed path');
+cs_assert(cs_robots_allowed($robots,$base.'privado/contacto'),'robots specific allow');
+cs_assert(!cs_robots_allowed($robots,$base.'privado/contacto/otra'),'robots end anchor');
+cs_assert(!cs_robots_allowed("User-agent: *\nDisallow: /*.pdf$",$base.'archivo.pdf'),'robots wildcard');
+cs_assert(cs_robots_allowed("User-agent: *\nDisallow: /\nUser-agent: DualFP\nAllow: /",$base),'specific agent overrides wildcard');
+cs_assert(!cs_robots_allowed("User-agent: *\nCrawl-delay: 5",$base),'conservative crawl delay handling');
+cs_assert(!cs_robots_allowed($robots,$base.'privado%2fdatos'),'encoded ambiguous path blocked');
+$policy=cs_policy($base,fn($url)=>$robots);
+cs_assert($policy($base)&&!$policy('https://other.example/'),'policy limited to original host');
+$unavailable=cs_policy($base,fn($url)=>throw new RuntimeException('fixture'));
+cs_assert(!$unavailable($base),'unavailable robots fails closed');
