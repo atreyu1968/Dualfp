@@ -217,3 +217,38 @@ function cs_policy(string $website,callable $fetchRobots):callable{
   try{[$target]=cs_target($url);return $target===$host&&$body!==null&&cs_robots_allowed($body,$url);}catch(Throwable $e){return false;}
  };
 }
+
+/** A private queue snapshot. No network activity occurs when creating a job. */
+function cs_queue_new(array $companies,array $ids,bool $force=false):array{
+ $items=[];foreach(array_unique($ids) as $id){
+  if(!is_string($id)||!isset($companies[$id])||!empty($companies[$id]['directory_state']))continue;
+  $web=$companies[$id]['website']??'';if(!is_string($web))continue;
+  try{cs_target($web);}catch(InvalidArgumentException $e){continue;}
+  $items[$id]=['url'=>$web,'state'=>'pending','attempts'=>0];
+ }
+ return ['id'=>bin2hex(random_bytes(16)),'created'=>time(),'force'=>$force,'state'=>'queued','items'=>$items];
+}
+function cs_queue_step(array &$job,callable $investigate,int $limit=20):int{
+ if(!in_array($job['state']??'',['queued','running'],true))return 0;
+ $job['state']='running';$done=0;
+ foreach($job['items'] as $id=>&$item){
+  if(($item['state']??'')!=='pending')continue;
+  if($done>=max(1,min(20,$limit)))break;
+  $item['attempts']++;$item['started']=time();
+  try{
+   $r=$investigate($id,$item['url'],(bool)$job['force']);
+   if(!is_array($r)||!isset($r['result']['pages'],$r['result']['errors']))throw new RuntimeException('Invalid result');
+   $item['state']=$r['result']['pages']?($r['result']['errors']?'partial':'processed'):'failed';
+   $item['result']=$r;
+  }catch(Throwable $e){$item['state']='failed';$item['error']='Investigación no completada';}
+  $item['finished']=time();$done++;
+ }
+ unset($item);
+ if(!array_filter($job['items'],fn($i)=>$i['state']==='pending'))$job['state']='completed';
+ return $done;
+}
+function cs_queue_counts(array $job):array{
+ $out=['pending'=>0,'processed'=>0,'partial'=>0,'failed'=>0];
+ foreach($job['items']??[] as $i)if(isset($out[$i['state']]))$out[$i['state']]++;
+ return $out;
+}
