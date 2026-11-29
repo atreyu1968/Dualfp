@@ -242,3 +242,12 @@ $cal=$d;$cal['feoe_calendar'][$c]['students']['A01']=[];$cal['feoe_calendar'][$c
 $cal['feoe_calendar'][$c]['closed_days']['2027-01-13']='No lectivo ficticio';$cal['feoe_calendar'][$c]['students']['A01']['days']['2027-01-19']=['minutes'=>90,'reason'=>'Excepción ficticia'];
 rc_check(fc_minutes($cal,$c,'A01','2027-01-11')===360&&fc_minutes($cal,$c,'A01','2027-01-13')===0&&fc_minutes($cal,$c,'A01','2027-01-18')===0&&fc_minutes($cal,$c,'A01','2027-01-26')===240,'Tramos independientes, festivos y huecos');
 rc_check(fc_minutes($cal,$c,'A01','2027-01-19')===90&&array_sum(fc_dates($cal,$c,'A01'))===1290,'Excepciones y cálculo exacto de tramos');
+
+$old=['name'=>'Empresa ficticia SL','zone'=>'Alcalá','website'=>'','phone'=>'922111111','emails'=>''];$candidate=['name'=>'Empresa ficticia SL','zone'=>'Alcalá','municipality'=>'Guía de Isora','locality'=>'Alcalá','website'=>'https://example.invalid','phone'=>'922222222','emails'=>'info@example.invalid','nif'=>'12345678Z','trade_name'=>'Empresa ficticia SL'];
+rc_check(aq_identity($old,$candidate),'Identidad con nombre y localidad coincidentes');
+$patch=aq_patch($old,$candidate);rc_check(isset($patch['website'],$patch['emails'])&&!isset($patch['phone'],$patch['nif'],$patch['trade_name']),'Enriquecimiento solo ausentes, no DNI ni nombre redundante');
+rc_check(!aq_identity($old,array_replace($candidate,['zone'=>'Arona','municipality'=>'Arona','locality'=>'Arona'])),'No confunde ubicación diferente');
+rc_check(!aq_identity(['name'=>'Empresa ficticia SL'],$candidate),'Nombre sin ubicación ni dominio no basta');
+$loc=company_location_update(['zone'=>'Alcalá · referencia anterior'],['municipality'=>'Guía de Isora','locality'=>'Alcalá','postal_code'=>'38686']);
+rc_check($loc['zone']==='Guía de Isora · Alcalá'&&$loc['location_legacy']===['Alcalá · referencia anterior'],'Ubicación canónica conserva referencia previa');
+rc_check(company_zone_label(['municipality'=>'Arona','locality'=>'Arona'])==='Arona','Ubicación sin duplicar municipio y localidad');

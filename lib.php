@@ -52,7 +52,7 @@ function area(string $k,string $label,$v=''): void {echo '<label>'.h($label).'<t
 function select_field(string $k,string $label,array $opts,$v=''): void {echo '<label>'.h($label).'<select name="'.h($k).'">';foreach($opts as $id=>$n)echo '<option value="'.h($id).'"'.((string)$id===(string)$v?' selected':'').'>'.h($n).'</option>';echo '</select></label>';}
 function groups(array $c): array {return array_map(fn($g)=>$g['name'],$c['groups']);}
 function count_assigned(array $d,string $cid,string $eid): int {return count(array_filter($d['students'][$cid]??[],fn($s)=>$s['company']===$eid));}
-function set_profile(array &$e): void {foreach(['name','zone','sector','emails','phone','contact','nif','address'] as $k)$e[$k]=field($k,500);if(array_key_exists('trade_name',$_POST))$e['trade_name']=field('trade_name',500);if(array_key_exists('website',$_POST)){$web=field('website',500);if($web&&!company_web_valid($web))fail('Web: introduzca una URL HTTP o HTTPS válida');$e['website']=$web;}foreach(['map','route','location_source'] as $k)if(array_key_exists($k,$_POST)){$v=field($k,1000);if($v&&!location_safe_url($v))fail('URL de ubicación inválida');$e[$k]=$v;}if(array_key_exists('location_note',$_POST))$e['location_note']=field('location_note',500);if(array_key_exists('municipality',$_POST)){$v=location_post($e);$e=array_replace($e,$v);if($v['municipality']||$v['locality'])$e['zone']=implode(' · ',array_filter([$v['municipality'],$v['locality']]));}if(!$e['name'])fail('Nombre obligatorio');$kind=field('kind');if(!in_array($kind,['Empresa','Organismo','Asociación'],true))fail('Tipo incorrecto');$e['kind']=$kind;}
+function set_profile(array &$e): void {$old=$e;foreach(['name','sector','emails','phone','contact','nif','address'] as $k)$e[$k]=field($k,500);if(array_key_exists('zone',$_POST))$e['zone']=field('zone',500);if(array_key_exists('trade_name',$_POST))$e['trade_name']=field('trade_name',500);if(array_key_exists('website',$_POST)){$web=field('website',500);if($web&&!company_web_valid($web))fail('Web: introduzca una URL HTTP o HTTPS válida');$e['website']=$web;}foreach(['map','route','location_source'] as $k)if(array_key_exists($k,$_POST)){$v=field($k,1000);if($v&&!location_safe_url($v))fail('URL de ubicación inválida');$e[$k]=$v;}if(array_key_exists('location_note',$_POST))$e['location_note']=field('location_note',500);if(array_key_exists('municipality',$_POST))$e=company_location_update($e,location_post($old));$e['zone']=$e['zone']??'';if(!$e['name'])fail('Nombre obligatorio');$kind=field('kind');if(!in_array($kind,['Empresa','Organismo','Asociación'],true))fail('Tipo incorrecto');$e['kind']=$kind;}
 
 function ag_cycles(): array {return ['sa'=>'CFGB Servicios Administrativos','ga'=>'CFGM Gestión Administrativa','af'=>'CFGS Administración y Finanzas','ad'=>'CFGS Asistencia a la Dirección'];}
 function ag_activities(): array {return ['sa'=>'Archivo, digitalización, comunicación básica y apoyo de oficina.','ga'=>'Facturación, documentación comercial, contabilidad auxiliar, atención al cliente y apoyo administrativo.','af'=>'Gestión contable y financiera, fiscalidad, aprovisionamiento, tesorería y recursos humanos.','ad'=>'Organización de agendas, comunicación profesional, documentación, eventos y apoyo a dirección.'];}
@@ -164,7 +164,8 @@ function directory_location_filters():void{
  echo '<option value="__unknown">Sin municipio determinado</option></select></label><label>Centro de trabajo o lugar<input id="site-search" placeholder="Hotel, barrio, calle, polígono…"></label>';
 }
 function directory_location_summary(array $e):void{
- foreach(directory_locations($e) as $s)echo '<small>'.h($s['name'].' · '.($s['municipality']?:'Municipio por confirmar').' · '.$s['detail']).'</small>';
+ if(empty($e['sites'])){if(!empty($e['address']))echo '<small>'.h($e['address']).'</small>';return;}
+ foreach(directory_locations($e) as $s){$bits=array_filter([$s['name'],$s['municipality'],$s['detail']]);$unique=[];foreach($bits as $b)$unique[location_norm($b)]=$b;echo '<small>'.h(implode(' · ',$unique)).'</small>';}
 }
 // Only remove unused records. Historical references must not be broken.
 function company_link_delete_blockers(array $d,string $cid,string $eid):array{
@@ -341,4 +342,30 @@ function private_document_require(string $dir,string $id,$hash=null):string{
  $bytes=private_document_bytes($dir,$id,$hash);
  if($bytes===null)fail('Archivo no disponible o integridad no comprobada. Contacte con administración.',409);
  return $bytes;
+}
+
+
+/* Single editable location: zone remains the derived compatibility value. Preserve legacy text. */
+function company_zone_label(array $e):string{
+ $m=trim((string)($e['municipality']??''));$l=trim((string)($e['locality']??''));
+ if($m!==''&&location_norm($m)===location_norm($l))$l='';
+ return implode(' · ',array_filter([$m,$l],fn($v)=>$v!==''))?:trim((string)($e['zone']??''));
+}
+function company_location_update(array $e,array $v):array{
+ $old=trim((string)($e['zone']??''));$e=array_replace($e,$v);
+ if(!empty($v['municipality'])||!empty($v['locality'])){
+  $zone=company_zone_label($e);
+  if($old!==''&&location_norm($old)!==location_norm($zone)&&location_norm($old)!==location_norm((string)($v['locality']??''))&&location_norm($old)!==location_norm((string)($v['municipality']??''))){
+   $legacy=$e['location_legacy']??[];if(!is_array($legacy))$legacy=[$legacy];if(!in_array($old,$legacy,true))$legacy[]=$old;$e['location_legacy']=$legacy;
+  }
+  $e['zone']=$zone;
+ }
+ return $e;
+}
+function company_location_fields(array $e):void{
+ echo '<h3>Ubicación y dirección</h3><div class="fields">';input('address','Dirección postal',$e['address']??'');echo '</div>';
+ if(empty($e['municipality'])&&empty($e['locality'])){echo '<div class="fields">';input('zone','Referencia anterior / localidad sin clasificar',$e['zone']??'');echo '</div><small>Solo si todavía no se conoce el municipio o la localidad exacta. La ubicación estructurada tendrá prioridad.</small>';}
+ else{echo '<p class="muted">Ubicación: '.h(company_zone_label($e)).'</p>';if(!empty($e['zone'])&&location_norm($e['zone'])!==location_norm(company_zone_label($e))&&!in_array(location_norm($e['zone']),[location_norm((string)($e['municipality']??'')),location_norm((string)($e['locality']??''))],true))echo '<p class="notice">Referencia anterior pendiente de conciliar: '.h($e['zone']).'</p>';}
+ location_fields($e);
+ if(!empty($e['location_legacy']))echo '<details><summary>Referencias históricas de ubicación</summary><p>'.h(implode(' · ',(array)$e['location_legacy'])).'</p></details>';
 }

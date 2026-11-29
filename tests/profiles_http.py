@@ -245,6 +245,22 @@ with tempfile.TemporaryDirectory() as td:
    token=planner_token(preview);d=db();d['feoe_calendar'][c]['students']['A03']['days']['2027-01-12']['minutes']=120;(data/'data.json').write_text(json.dumps(d))
    post(a,'fc_plan_apply',expect=409,c=c,g=g,token=token,confirm='yes')
    check(db()['feoe_calendar'][c]['students']['A03']['pattern']['segments']==p['segments'],'revisión obsoleta no modifica patrón')
+   # Company quality: use saved synthetic proposal, never call a paid API.
+   d=db();d['companies'][e1].update(website='',phone='922111111',zone='Alcalá',municipality='',locality='',postal_code='')
+   (data/'data.json').write_text(json.dumps(d))
+   quality=get(a,'directory_quality');check(quality.status_code==200 and 'Revisión inteligente de fichas empresariales' in quality.text,'calidad de directorio accesible al administrador')
+   check(get(teacher,'directory_quality').status_code==403,'calidad global reservada al administrador')
+   check(get(a,'directory',c=c,mode='master',e=e1).status_code==200,'ficha principal reorganizada')
+   post(a,'aq_step',expect=409,e=e1,confirm='yes')
+   post(teacher,'aq_step',expect=403,e=e1,confirm='yes')
+   # PHP generates the real revision from the isolated fixture.
+   rev=subprocess.check_output(['php','-r','require $argv[1]."/lib.php";define("FPDUAL_ENTRY",true);require $argv[1]."/panels.php";$d=json_decode(file_get_contents($argv[2]),true);echo aq_snapshot($d["companies"][$argv[3]]);',str(work),str(data/'data.json'),e1],text=True)
+   d=db();d['directory_quality']={e1:{'state':'Pendiente de revisión','snapshot':rev,'at':int(time.time()),'source':'https://example.invalid/company','patch':{'website':'https://example.invalid','phone':'922222222'},'note':'Datos ficticios'}}
+   (data/'data.json').write_text(json.dumps(d))
+   post(a,'aq_apply',expect=409,e=e1,revision=rev,confirm='yes',**{'fields[]':'phone'})
+   post(a,'aq_apply',e=e1,revision=rev,confirm='yes',**{'fields[]':'website'})
+   d=db();check(d['companies'][e1]['website']=='https://example.invalid' and d['companies'][e1]['phone']=='922111111','solo campo ausente aprobado se incorpora')
+   check(d['directory_verification'][e1]['website']['source']=='https://example.invalid/company','fuente por campo conservada')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))
