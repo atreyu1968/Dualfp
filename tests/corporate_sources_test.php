@@ -103,3 +103,33 @@ cs_queue_step($job,function($id,$url,$force){
  return ['result'=>['pages'=>[$url=>[]],'errors'=>$id==='co1'?['other'=>'denied']:[]]];
 });
 cs_assert(cs_queue_counts($job)===['pending'=>0,'processed'=>1,'partial'=>1,'failed'=>1],'independent item outcomes and forced flag');
+
+$dir=sys_get_temp_dir().'/dualfp-job-'.bin2hex(random_bytes(8));mkdir($dir,0700);
+try{
+ $job=cs_queue_new($companies,['co0','co1','co2']);
+ cs_job_save($dir,$job);touch($dir.'/corporate-enabled');
+ cs_assert(cs_job_load($dir)===$job,'queue persists without modification');
+ $run=function($id,$url,$force){
+  if($id==='co0')throw new RuntimeException('fixture');
+  return ['result'=>['pages'=>[$url=>[]],'errors'=>$id==='co1'?['other'=>'denied']:[]]];
+ };
+ cs_assert(cs_job_run($dir,$run,1)===1,'persistent worker saves first item');
+ cs_assert(cs_queue_counts(cs_job_load($dir))['pending']===2,'remaining queue preserved');
+ unlink($dir.'/corporate-enabled');
+ cs_assert(cs_job_run($dir,$run)===0,'paused worker leaves pending items');
+ touch($dir.'/corporate-enabled');
+ cs_assert(cs_job_run($dir,$run)===2,'persistent worker resumes remaining items');
+ $old=cs_job_load($dir);cs_assert($old['state']==='completed','persistent job completed');
+ cs_job_archive($dir,$old);
+ $archive=$dir.'/corporate-history/'.$old['id'].'.json';
+ cs_assert(json_decode(file_get_contents($archive),true)===$old,'archive retains original evidence');
+ cs_assert((fileperms($archive)&0777)===0600,'archive file private');
+ $next=cs_job_retry($companies,$old);
+ cs_assert(count($next['items'])===2&&$next['id']!==$old['id']&&$next['previous_job']===$old['id']&&$next['force'],'retry only failed and partial with new identity');
+ cs_job_save($dir,$next);
+ cs_assert(json_decode(file_get_contents($archive),true)===$old,'new queue does not overwrite archive');
+}finally{
+ foreach(glob($dir.'/corporate-history/*')?:[] as $file)unlink($file);
+ if(is_dir($dir.'/corporate-history'))rmdir($dir.'/corporate-history');
+ foreach(glob($dir.'/*')?:[] as $file)unlink($file);rmdir($dir);
+}
