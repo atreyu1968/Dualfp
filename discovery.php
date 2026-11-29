@@ -192,3 +192,49 @@ function ds_cross_sources(array $profile,?array $borme,array $professional):arra
  $out['professional']=ps_cross_find($professional,$name,$town);
  return $out;
 }
+
+function ds_queue_schema(PDO $db):void{
+ $db->exec("CREATE TABLE IF NOT EXISTS search_queue (id TEXT PRIMARY KEY, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, finished INTEGER, found INTEGER NOT NULL DEFAULT 0)");
+}
+function ds_enqueue(PDO $db,array $queries):int{
+ ds_queue_schema($db);$q=$db->prepare('INSERT OR IGNORE INTO search_queue(id,payload) VALUES(?,?)');$count=0;
+ $db->beginTransaction();
+ try{
+  foreach($queries as $row){
+   if(!is_array($row)||!preg_match('/^[a-f0-9]{64}$/D',$row['id']??'')||!is_string($row['query']??null)||strlen($row['query'])>600)throw new InvalidArgumentException('Consulta no válida.');
+   $q->execute([$row['id'],json_encode($row,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);$count+=$q->rowCount();
+  }
+  $db->commit();return $count;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function ds_worker_run(string $dir,PDO $db,callable $search,callable $authorization,int $limit,int $batch=20):int{
+ ds_queue_schema($db);$path=$dir.'/discovery-worker.lock';
+ if(is_link($path))throw new RuntimeException('Ruta de bloqueo no válida.');
+ $lock=fopen($path,'c');if($lock===false)throw new RuntimeException('Bloqueo no disponible.');
+ try{
+  if(!flock($lock,LOCK_EX|LOCK_NB))return 0;
+  // Interrupted requests are not repeated automatically: they may have been billed.
+  $db->exec("UPDATE search_queue SET state='interrupted' WHERE state='running'");
+  $done=0;$next=$db->prepare("SELECT id,payload FROM search_queue WHERE state='pending' ORDER BY rowid LIMIT 1");
+  $claim=$db->prepare("UPDATE search_queue SET state='running',attempts=attempts+1 WHERE id=? AND state='pending'");
+  $finish=$db->prepare("UPDATE search_queue SET state=?,finished=?,found=? WHERE id=? AND state='running'");
+  while($done<max(1,min(20,$batch))&&$authorization()){
+   $next->execute();$row=$next->fetch(PDO::FETCH_ASSOC);$next->closeCursor();if(!$row)break;
+   $query=json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR);
+   if(!ds_reserve($dir,$limit,time()))break;
+   $claim->execute([$row['id']]);if($claim->rowCount()!==1)continue;
+   $state='failed';$found=0;
+   try{
+    if(!$authorization()){$state='interrupted';}
+    else{
+     $rows=$search($query['query']);if(!is_array($rows))throw new RuntimeException('Respuesta incorrecta.');
+     $found=ds_save_candidates($db,ds_candidates($query,$rows,'brave'),time());$state='processed';
+    }
+   }catch(Throwable $e){$state='failed';}
+   $finish->execute([$state,time(),$found,$row['id']]);$done++;
+   // Stop on provider failure to avoid spending the remaining daily allowance.
+   if($state!=='processed')break;
+  }
+  return $done;
+ }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
