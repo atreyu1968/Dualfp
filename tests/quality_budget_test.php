@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/lib.php';
+require dirname(__DIR__).'/imports.php';
 define('FPDUAL_ENTRY',true);
 require dirname(__DIR__).'/panels.php';
 function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "OK $label\n";}
