@@ -56,3 +56,6 @@ Se reorganiza la edición empresarial para evitar campos de localidad duplicados
 
 ## Corrección de selección postal
 El catálogo podía generar claves con espacios finales al convertir Cristianos (Los) en Los Cristianos. PHP recorta los campos POST, provocando rechazo de una opción legítima del desplegable. Se normalizan los nombres al cargar, presentar y guardar, se aceptan coincidencias normalizadas únicas y se mantienen las restricciones municipio/localidad/CP. La referencia antigua queda plegada. Pruebas aisladas con catálogo postal sintético, guardado HTTP y selección real mediante Chromium. Pendiente CI y comprobación con el catálogo de producción.
+
+## Selección global de fichas y revisión mejorada
+Prueba Chromium de selección global de 34 fichas, incluyendo las de la segunda página, y ejecución simulada de dos bloques sin consumir API; prueba HTTP de normalización local y filtros procesadas/no procesadas/todas. La consulta web conserva fuentes por campo y el diagnóstico, utiliza dirección y teléfono y admite referencias compatibles de una sola empresa. Las fichas revisadas con la versión anterior vuelven a estar pendientes del algoritmo nuevo. El modo local no equivale a una revisión web completa. Pendiente CI y comprobación con el catálogo y proveedor de producción.

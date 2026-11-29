@@ -2083,8 +2083,7 @@ function aq_json(array $r,int $status=200):never{
 function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);$mid=field('e');if(!company_active($d,$mid)||master_id($mid)!==$mid)aq_json(['error'=>'Ficha no disponible'],404);
  if(field('confirm')!=='yes')aq_json(['error'=>'Autorice el consumo de API'],400);
- $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];$localOnly=field('mode')==='local';if(!$localOnly&&(($p['provider']??'')!=='openai'||empty($p['secret'])))aq_json(['error'=>'Configure una clave personal OpenAI y un modelo con búsqueda web'],409);
- $old=$d['companies'][$mid];$prior=$d['directory_quality'][$mid]??[];$snapshot=aq_snapshot($old);
+ $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];$localOnly=field('mode')==='local';$old=$d['companies'][$mid];$prior=$d['directory_quality'][$mid]??[];$snapshot=aq_snapshot($old);
  if(($prior['state']??'')==='Consultando'&&time()-($prior['started']??0)<180)aq_json(['error'=>'Existe una consulta en curso o sin confirmar. No repita la solicitud.'],409);
  $local=aq_local_patch($old,location_catalogue());$filled=0;
  if($local){
@@ -2099,6 +2098,7 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  if($localOnly)aq_json(['state'=>$filled?'Datos locales completados':'Sin datos locales adicionales','fields'=>0,'filled'=>$filled,'skipped'=>true]);
  if(aq_processed($old,$prior)&&field('retry')!=='yes')aq_json(['state'=>$prior['state'],'fields'=>count($prior['patch']??[]),'filled'=>$filled,'skipped'=>true]);
  if(!aq_missing($old)){$d['directory_quality'][$mid]=['state'=>'Completa','version'=>2,'snapshot'=>$snapshot,'at'=>time(),'patch'=>[]];save_db($dir,$d);aq_json(['state'=>'Completa','fields'=>0,'filled'=>$filled,'skipped'=>true]);}
+ if(($p['provider']??'')!=='openai'||empty($p['secret']))aq_json(['error'=>'Configure una clave personal OpenAI y un modelo con búsqueda web'],409);
  if(time()-(int)($p['last_request']??0)<15)aq_json(['error'=>'Intervalo mínimo de 15 segundos entre consultas.'],429);
  $token=uid();$d['ai_profiles'][$owner]['last_request']=time();$d['directory_quality'][$mid]=['state'=>'Consultando','started'=>time(),'attempt'=>$token,'snapshot'=>$snapshot,'owner'=>$owner];save_db($dir,$d);
  // Do not block unrelated application requests or the worker while awaiting the remote API.

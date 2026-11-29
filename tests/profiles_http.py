@@ -271,6 +271,20 @@ with tempfile.TemporaryDirectory() as td:
    ent=db()['companies'][e1];check(ent['municipality']=='Arona' and ent['locality']=='Los Cristianos' and ent['postal_code']=='38650','guardar localidad con artículo y espacio residual')
    fields['locality']='Alcalá';post(a,'profile',expect=400,**fields)
    check(db()['companies'][e1]['locality']=='Los Cristianos','ubicación incompatible no se guarda')
+   # Local enrichment must persist missing location without OpenAI, preserving contact.
+   d=db();d['companies'][e1].update(zone='Alcalá',municipality='',locality='',postal_code='')
+   (data/'data.json').write_text(json.dumps(d))
+   local=post(a,'aq_step',e=e1,confirm='yes',mode='local').json()
+   ent=db()['companies'][e1]
+   check(local['filled']==3 and ent['municipality']=='Guía de Isora' and ent['locality']=='Alcalá' and ent['postal_code']=='38686','completa ubicación inequívoca sin API')
+   check(ent['phone']=='922111111','normalización local conserva teléfono')
+   d=db();rev=subprocess.check_output(['php','-r','require $argv[1]."/lib.php";define("FPDUAL_ENTRY",true);require $argv[1]."/panels.php";$d=json_decode(file_get_contents($argv[2]),true);echo aq_snapshot($d["companies"][$argv[3]]);',str(work),str(data/'data.json'),e1],text=True)
+   d['directory_quality'][e1]={'version':2,'state':'Sin datos adicionales','snapshot':rev,'at':int(time.time()),'patch':[]}
+   (data/'data.json').write_text(json.dumps(d))
+   def quality_ids(f):
+    return [x['value'] for x in BeautifulSoup(get(a,'directory_quality',filter=f).text,'html.parser').select('[data-aq-item]')]
+   check(e1 in quality_ids('processed') and e1 not in quality_ids('unreviewed'),'filtros separan procesadas de pendientes')
+   check(e1 in quality_ids('all'),'filtro todas conserva la ficha')
    (work/'postal-tenerife.csv').unlink()
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
