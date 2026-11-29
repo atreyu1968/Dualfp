@@ -59,3 +59,6 @@ El catálogo podía generar claves con espacios finales al convertir Cristianos 
 
 ## Selección global de fichas y revisión mejorada
 Prueba Chromium de selección global de 34 fichas, incluyendo las de la segunda página, y ejecución simulada de dos bloques sin consumir API; prueba HTTP de normalización local y filtros procesadas/no procesadas/todas. La consulta web conserva fuentes por campo y el diagnóstico, utiliza dirección y teléfono y admite referencias compatibles de una sola empresa. Las fichas revisadas con la versión anterior vuelven a estar pendientes del algoritmo nuevo. El modo local no equivale a una revisión web completa. Pendiente CI y comprobación con el catálogo y proveedor de producción.
+
+## Aprobación de propuestas y alta obligatoria
+Se añade selección global mediante casilla, selección de todos los campos de una propuesta y aprobación masiva de fichas seleccionadas previa comprobación expresa de fuentes. El servidor separa datos válidos de incompatibles y devuelve incidencias sin abandonar la pantalla. Las propuestas obsoletas se rechazan. El alta pública exige datos esenciales y la activación de nuevas cuentas empresariales obliga a completar los pendientes antes de acceder al portal. Pendiente CI y comprobación en producción.

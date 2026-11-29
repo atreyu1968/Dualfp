@@ -97,7 +97,7 @@ const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
     fs.writeFileSync(dbPath,JSON.stringify(bulk));
     await visit(p,'directory_quality');
     const global=p.locator('[data-aq-root]'),ids=[];
-    await global.locator('[data-aq-select-all]').click();
+    await global.locator('[data-aq-master]').check();
     check(await global.locator('[data-aq-item]:checked').count()===30,'Selección global marca página visible');
     check((await global.locator('[data-aq-count]').innerText()).includes('34 fichas seleccionadas'),'Selección global incluye otras páginas');
     const mockGlobal=async route=>{const req=route.request(),b=new URLSearchParams(req.postData()||'');if(req.method()==='POST'&&b.get('action')==='aq_step'){ids.push(b.get('e'));await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({state:'Revisada',fields:0,skipped:true})});}else await route.continue();};

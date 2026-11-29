@@ -196,12 +196,30 @@ for(const root of document.querySelectorAll('[data-aq-root]')){
  const start=root.querySelector('[data-aq-start]');if(!start)continue;
  const stop=root.querySelector('[data-aq-stop]'),consent=root.querySelector('[data-aq-consent]'),progress=root.querySelector('[data-aq-progress]'),bar=progress.querySelector('progress'),status=root.querySelector('[data-aq-status]'),elapsed=root.querySelector('[data-aq-time]'),mode=root.querySelector('[data-aq-mode]'),retry=root.querySelector('[data-aq-retry]'),count=root.querySelector('[data-aq-count]');
  const list=()=>[...root.querySelectorAll('[data-aq-item]')];const all=JSON.parse(root.dataset.aqAll||'[]');let running=false,halt=false,selected=new Map(list().filter(x=>x.checked).map(x=>[x.value,x.dataset.name]));
- function sync(){list().forEach(x=>x.checked=selected.has(x.value));count.textContent=selected.size+' fichas seleccionadas · '+Math.ceil(selected.size/20)+' bloques de hasta 20.';}
+ const master=root.querySelector('[data-aq-master]');function sync(){list().forEach(x=>x.checked=selected.has(x.value));if(master){master.checked=all.length>0&&all.every(x=>selected.has(x.id));master.indeterminate=!master.checked&&selected.size>0;}count.textContent=selected.size+' fichas seleccionadas · '+Math.ceil(selected.size/20)+' bloques de hasta 20.';}if(master)master.addEventListener('change',()=>{if(running){sync();return;}selected=master.checked?new Map(all.map(x=>[x.id,x.name])):new Map();sync();});
  list().forEach(x=>x.addEventListener('change',()=>{if(x.checked)selected.set(x.value,x.dataset.name);else selected.delete(x.value);sync();}));
  root.querySelector('[data-aq-select]')?.addEventListener('click',()=>{if(!running){list().forEach(x=>selected.set(x.value,x.dataset.name));sync();}});
  root.querySelector('[data-aq-select-all]')?.addEventListener('click',()=>{if(!running){selected=new Map(all.map(x=>[x.id,x.name]));sync();}});
  root.querySelector('[data-aq-clear]')?.addEventListener('click',()=>{if(!running){selected.clear();sync();}});
  sync();stop.addEventListener('click',()=>{halt=true;stop.disabled=true;});
+ const approve=root.querySelector('[data-aq-approve]'),approveConsent=root.querySelector('[data-aq-approve-confirm]'),approveResult=root.querySelector('[data-aq-approve-result]');
+ approve?.addEventListener('click',async()=>{
+  if(running)return;if(!approveConsent.checked){approveResult.textContent='Confirme la revisión de las fuentes.';return;}
+  const targets=all.filter(x=>selected.has(x.id)&&x.revision);
+  if(!targets.length){approveResult.textContent='No hay propuestas vigentes entre las fichas seleccionadas. Recargue el listado de propuestas pendientes.';return;}
+  running=true;approve.disabled=true;start.disabled=true;let done=0,applied=0,issues=0;const messages=[];
+  try{for(const t of targets){
+   const b=new URLSearchParams({action:'aq_apply_json',csrf:root.dataset.csrf,e:t.id,revision:t.revision,confirm:'yes',all_fields:'yes'});
+   const response=await fetch(location.href,{method:'POST',body:b,credentials:'same-origin',cache:'no-store',redirect:'error'});const r=await response.json();
+   if(!response.ok&&![400,409].includes(response.status))throw new Error(r.error||'HTTP '+response.status);
+   done++;applied+=(r.applied||[]).length;issues+=Object.keys(r.blocked||{}).length+(r.error?1:0);
+   if(r.error||Object.keys(r.blocked||{}).length)messages.push(t.name+': '+(r.error||Object.values(r.blocked).join(' · ')));
+   if(r.revision)t.revision=r.remaining?r.revision:'';
+   const row=list().find(x=>x.value===t.id)?.closest('.aq-record');if(row&&r.state)row.querySelector('[data-aq-row-status]').textContent=r.state;
+   approveResult.textContent=done+'/'+targets.length+' fichas · '+applied+' campos guardados · '+issues+' incidencias.';
+  }}catch(e){messages.push('Cola detenida: '+e.message+'; no se repite automáticamente.');}
+  finally{running=false;approve.disabled=false;start.disabled=false;approveConsent.checked=false;approveResult.textContent=done+'/'+targets.length+' fichas · '+applied+' campos guardados · '+issues+' incidencias. '+messages.join(' | ')+' Recargue para consultar las propuestas restantes.';}
+ });
  start.addEventListener('click',async()=>{
   if(running)return;const items=[...selected];progress.hidden=false;
   if(!consent.checked||!items.length){status.textContent='Seleccione fichas y autorice la operación.';return;}
@@ -224,5 +242,25 @@ for(const root of document.querySelectorAll('[data-aq-root]')){
    }
   }catch(e){failed=true;status.textContent='Cola detenida: '+e.message;}
   finally{clearInterval(tick);running=false;stop.disabled=true;start.disabled=false;consent.disabled=false;mode.disabled=false;retry.disabled=false;list().forEach(x=>x.disabled=false);elapsed.textContent='Procesadas en esta ejecución: '+completed+'/'+items.length+' · '+filled+' campos completados directamente · '+proposed+' campos propuestos. Recargue la página para revisar los resultados guardados.';if(!failed)status.textContent=halt?'Lote detenido por el usuario.':'Lote finalizado.';}
+ });
+}
+
+/* Individual approval uses the same server validator and keeps errors beside the proposal. */
+for(const form of document.querySelectorAll('form')){
+ if(form.querySelector('[name=action]')?.value!=='aq_apply')continue;
+ const fields=()=>[...form.querySelectorAll('input[name="fields[]"]')],result=form.querySelector('[data-aq-apply-result]'),submit=form.querySelector('button[type=submit]');
+ form.querySelector('[data-aq-fields-all]')?.addEventListener('click',()=>fields().forEach(x=>x.checked=true));
+ form.querySelector('[data-aq-fields-none]')?.addEventListener('click',()=>fields().forEach(x=>x.checked=false));
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(submit.disabled)return;if(!fields().some(x=>x.checked)){result.textContent='Marque al menos un dato propuesto.';return;}
+  const body=new URLSearchParams(new FormData(form));body.set('action','aq_apply_json');submit.disabled=true;
+  try{const response=await fetch(location.href,{method:'POST',body,credentials:'same-origin',cache:'no-store',redirect:'error'});const r=await response.json();
+   result.textContent=(r.error||((r.applied||[]).length+' campos incorporados.'))+' '+Object.entries(r.blocked||{}).map(([k,v])=>k+': '+v).join(' · ');
+   if(r.revision)form.querySelector('[name=revision]').value=r.revision;
+   for(const k of r.applied||[]){const x=fields().find(x=>x.value===k);if(x)x.closest('tr').remove();}
+   if(r.remaining===0){submit.hidden=true;form.querySelector('[name=confirm]').disabled=true;}
+   else form.querySelector('[name=confirm]').checked=false;
+  }catch{result.textContent='No se pudo confirmar el resultado. Recargue la ficha antes de repetir.';}
+  finally{submit.disabled=false;}
  });
 }

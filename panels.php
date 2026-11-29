@@ -2118,21 +2118,62 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  $d['directory_quality'][$mid]=$result;save_db($dir,$d);
  aq_json(['state'=>$result['state'],'fields'=>count($result['patch']),'filled'=>$filled,'note'=>$result['note'],'stop'=>$result['state']==='Error de consulta']);
 }
+/* Validate selected proposals, preserving valid independent fields when others conflict. */
+function aq_apply_core(array &$d,string $mid,string $revision,array $fields,bool $all=false):array{
+ $r=$d['directory_quality'][$mid]??null;
+ if(!company_active($d,$mid)||master_id($mid)!==$mid||!$r||($r['state']??'')!=='Pendiente de revisión')return ['error'=>'No hay propuesta pendiente para esta ficha.','status'=>409];
+ $old=$d['companies'][$mid];
+ if(!hash_equals((string)$r['snapshot'],$revision)||!hash_equals($r['snapshot'],aq_snapshot($old)))return ['error'=>'La ficha cambió desde la consulta. Revise de nuevo sin sobrescribir datos.','status'=>409];
+ $proposed=$r['patch']??[];if($all)$fields=array_keys($proposed);
+ if(!$fields||count($fields)>count(aq_fields()))return ['error'=>'Seleccione al menos un campo.','status'=>400];
+ $wanted=[];$blocked=[];$geo=array_flip(['municipality','locality','postal_code']);
+ foreach($fields as $k){
+  if(!is_string($k)||!isset(aq_fields()[$k],$proposed[$k]))return ['error'=>'Campo no autorizado.','status'=>400];
+  $wanted[$k]=true;
+ }
+ $patch=[];foreach($wanted as $k=>$_){
+  $val=$proposed[$k];$source=$r['sources'][$k]??$r['source']??'';
+  if(!aq_blank($old[$k]??'')){$blocked[$k]='El campo ya tiene un valor; no se sobrescribe.';continue;}
+  if(!is_string($val)||aq_blank($val)||!is_string($source)||!aw_url($source)){$blocked[$k]='Dato o fuente no válidos.';continue;}
+  if(!isset($geo[$k])&&!isset(aq_patch($old,[$k=>$val])[$k])){$blocked[$k]='Formato no válido.';continue;}
+  if($k==='emails'){foreach(imp_mail($val) as $mail)if(!filter_var($mail,FILTER_VALIDATE_EMAIL)||!preg_match('/^(info|contacto|administracion|recepcion|reservas|oficina|secretaria|rrhh|comercial|ventas|atencion|hello|contact|office|reception|booking|hr)([._-][a-z0-9]+)?@/i',$mail)){$blocked[$k]='Correo no corporativo genérico o no válido.';continue 2;}}
+  $patch[$k]=$val;
+ }
+ $others=$d['companies'];unset($others[$mid]);$idx=imp_index($others);$original=imp_matches($idx,$old);$new=$old;$applied=[];
+ $loc=array_intersect_key($patch,$geo);
+ if($loc){
+  $candidate=array_replace($old,$loc);$vv=location_canonical($candidate,location_catalogue());$err=location_error($vv,$old);
+  if(!$err){$candidate=company_location_update($candidate,$vv);if(array_diff(imp_matches($idx,$candidate),$original))$err='La ubicación produciría una coincidencia nueva con otra ficha.';}
+  if($err){foreach($loc as $k=>$val)$blocked[$k]=$err;}
+  else{$new=$candidate;foreach($loc as $k=>$val)$applied[$k]=$vv[$k];}
+ }
+ foreach(array_diff_key($patch,$geo) as $k=>$val){
+  $candidate=array_replace($new,[$k=>$val]);if(array_diff(imp_matches($idx,$candidate),$original)){$blocked[$k]='Coincide con otra empresa del directorio. Requiere revisión manual.';continue;}
+  $new=$candidate;$applied[$k]=$val;
+ }
+ if($applied){
+  $d['companies'][$mid]=$new;$sources=[];foreach($applied as $k=>$val){$source=$r['sources'][$k]??$r['source'];$sources[$k]=$source;$d['directory_verification'][$mid][$k]=['source'=>$source,'at'=>date(DATE_ATOM),'actor'=>ai_owner()];}
+  $d['directory_changes'][$mid][]=['actor'=>ai_owner(),'at'=>date(DATE_ATOM),'before'=>array_intersect_key($old,$applied),'after'=>$applied,'sources'=>$sources,'type'=>'Enriquecimiento de datos ausentes'];
+  $remaining=array_diff_key($proposed,$applied);$d['directory_quality'][$mid]['state']=$remaining?'Pendiente de revisión':'Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['patch']=$remaining;$d['directory_quality'][$mid]['applied']=array_values(array_unique(array_merge($r['applied']??[],array_keys($applied))));
+  audit($d,'Enriquecimiento empresarial revisado',$d['settings']['active'],$mid);
+ }
+ $d['directory_quality'][$mid]['blocked']=$blocked;
+ return ['applied'=>array_keys($applied),'blocked'=>$blocked,'remaining'=>count(array_diff_key($proposed,$applied)),'state'=>$d['directory_quality'][$mid]['state'],'revision'=>$d['directory_quality'][$mid]['snapshot'],'status'=>$applied?200:409];
+}
 function aq_action(string $action,array &$d):string{
- require_admin();$cid=$d['settings']['active'];editable($d,$cid);$mid=field('e');if(!company_active($d,$mid)||master_id($mid)!==$mid)fail('Ficha no disponible',404);
- $back=field('return')==='quality'?'?v=directory_quality':'?v=directory&mode=master&e='.rawurlencode($mid);$r=$d['directory_quality'][$mid]??null;
- if(!$r||$r['state']!=='Pendiente de revisión')fail('No hay propuesta pendiente',409);
- if(!hash_equals((string)$r['snapshot'],field('revision')))fail('La propuesta ha cambiado',409);
- if($action==='aq_discard'){$d['directory_quality'][$mid]['state']='Descartada';return $back;}
- if($action!=='aq_apply'||field('confirm')!=='yes'||!hash_equals($r['snapshot'],aq_snapshot($d['companies'][$mid]))||!aw_url($r['source']??''))fail('La ficha cambió o falta confirmación. Revise nuevamente.',409);
- $fields=$_POST['fields']??null;if(!is_array($fields)||!$fields||count($fields)>count(aq_fields()))fail('Seleccione campos.');
- $old=$d['companies'][$mid];$patch=[];foreach(array_unique($fields,SORT_REGULAR) as $k){if(!is_string($k)||!isset(aq_fields()[$k],$r['patch'][$k])||!aq_blank($old[$k]??''))fail('Campo no autorizado o ya completado',409);$patch[$k]=$r['patch'][$k];}
- $loc=array_intersect_key($patch,array_flip(['municipality','locality','postal_code']));$new=array_replace($old,$patch);
- if($loc){$v=[];foreach(['municipality','locality','postal_code'] as $k)$v[$k]=$new[$k]??'';location_validate($v,$old);$new=company_location_update($new,$v);}
- $others=$d['companies'];unset($others[$mid]);$idx=imp_index($others);if(array_diff(imp_matches($idx,$new),imp_matches($idx,$old)))fail('Los datos crearían una nueva coincidencia con otra empresa. Revise manualmente.',409);
- $d['companies'][$mid]=$new;$d['directory_changes'][$mid][]=['actor'=>ai_owner(),'at'=>date(DATE_ATOM),'before'=>array_intersect_key($old,$patch),'after'=>$patch,'source'=>$r['source'],'type'=>'Enriquecimiento de datos ausentes'];
- foreach($patch as $k=>$v)$d['directory_verification'][$mid][$k]=['source'=>$r['sources'][$k]??$r['source'],'at'=>date(DATE_ATOM),'actor'=>ai_owner()];
- $remaining=array_diff_key($r['patch'],$patch);$d['directory_quality'][$mid]['state']=$remaining?'Pendiente de revisión':'Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['patch']=$remaining;$d['directory_quality'][$mid]['applied']=array_values(array_unique(array_merge($r['applied']??[],array_keys($patch))));audit($d,'Enriquecimiento empresarial revisado',$cid,$mid);flash('Campos ausentes aprobados incorporados. No se modifican permisos de comunicación ni plazas.');return $back;
+ require_admin();$cid=$d['settings']['active'];editable($d,$cid);$mid=field('e');$back=field('return')==='quality'?'?v=directory_quality&filter=pending':'?v=directory&mode=master&e='.rawurlencode($mid);$r=$d['directory_quality'][$mid]??null;
+ if($action==='aq_discard'){if(!company_active($d,$mid)||!$r||($r['state']??'')!=='Pendiente de revisión'||!hash_equals((string)$r['snapshot'],field('revision')))fail('La propuesta ha cambiado',409);$d['directory_quality'][$mid]['state']='Descartada';return $back;}
+ if($action!=='aq_apply'||field('confirm')!=='yes')fail('Confirme los datos revisados.');
+ $fields=$_POST['fields']??[];if(!is_array($fields))fail('Selección no válida.');
+ $res=aq_apply_core($d,$mid,field('revision'),$fields,field('all_fields')==='yes');
+ if($res['status']!==200)fail($res['error']??(implode(' · ',array_values($res['blocked']??[]))?:'No se pudo incorporar ningún campo.'),(int)$res['status']);
+ flash(count($res['applied']).' campos incorporados. '.count($res['blocked']).' requieren revisión; se conservan las propuestas restantes.');return $back;
+}
+function aq_apply_json(array &$d,string $dir):never{
+ require_admin();editable($d,$d['settings']['active']);
+ if(field('confirm')!=='yes')aq_json(['error'=>'Confirme la revisión de las fuentes.'],400);
+ $fields=$_POST['fields']??[];if(!is_array($fields))aq_json(['error'=>'Selección no válida.'],400);
+ $res=aq_apply_core($d,field('e'),field('revision'),$fields,field('all_fields')==='yes');save_db($dir,$d);aq_json($res,(int)$res['status']);
 }
 function aq_review_ui(array $d,string $mid,bool $list=false):void{
  $e=$d['companies'][$mid];$r=$d['directory_quality'][$mid]??[];$missing=aq_missing($e);
@@ -2142,9 +2183,9 @@ function aq_review_ui(array $d,string $mid,bool $list=false):void{
  if(($r['state']??'')!=='Pendiente de revisión')return;
  if(!hash_equals($r['snapshot'],aq_snapshot($e))){echo '<p class="notice">La ficha se modificó desde la consulta. Vuelva a analizarla.</p>';return;}
  location_anchor($r['source'],'Comprobar fuente');
- form_start('aq_apply',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);echo '<div class="scroll"><table><thead><tr><th>Campo ausente</th><th>Propuesta</th><th>Fuente</th><th>Aprobar</th></tr></thead><tbody>';
- foreach($r['patch'] as $k=>$v){echo '<tr><td>'.h(aq_fields()[$k]).'</td><td>'.h($v).'</td><td>';location_anchor($r['sources'][$k]??$r['source'],'Fuente');echo '</td><td><input type="checkbox" name="fields[]" value="'.h($k).'" aria-label="Aprobar '.h(aq_fields()[$k]).'"></td></tr>';}
- echo '</tbody></table></div><p>Seleccione conjuntamente los campos de ubicación que dependan entre sí. No se puede guardar un código postal sin su municipio y localidad válidos.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
+ form_start('aq_apply',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);echo '<div class="actions"><button type="button" class="secondary" data-aq-fields-all>Marcar todos los datos propuestos</button><button type="button" class="secondary" data-aq-fields-none>Desmarcar todos</button></div><p data-aq-apply-result role="status" aria-live="polite"></p><div class="scroll"><table><thead><tr><th>Campo ausente</th><th>Propuesta</th><th>Fuente</th><th>Aprobar</th></tr></thead><tbody>';
+ foreach($r['patch'] as $k=>$v){echo '<tr><td>'.h(aq_fields()[$k]).'</td><td>'.h($v).'</td><td>';location_anchor($r['sources'][$k]??$r['source'],'Fuente');if(isset($r['blocked'][$k]))echo '<small class="notice">'.h($r['blocked'][$k]).'</small>';echo '</td><td><input type="checkbox" name="fields[]" value="'.h($k).'" aria-label="Aprobar '.h(aq_fields()[$k]).'"></td></tr>';}
+ echo '</tbody></table></div><p>Marque los datos comprobados. Los campos incompatibles se mantienen pendientes y no impiden guardar otros datos válidos.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
 }
 function aq_controls(array $d):void{
  $p=$d['ai_profiles'][ai_owner()]??[];
@@ -2161,8 +2202,8 @@ function aq_ui(array $d):void{
  uasort($all,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));$pages=max(1,(int)ceil(count($all)/30));$page=min($page,$pages);
  echo '<div class="workspace"><h1>Revisión inteligente de fichas empresariales</h1><p>Directorio general, no limitado a las empresas con plazas. Se identifican campos ausentes sin coste; solo se consulta Internet al autorizar un lote. No se fusionan ni eliminan empresas.</p><div class="metrics">';panel_metric('Fichas con datos básicos ausentes',$incomplete);panel_metric('Datos básicos completos',$complete);panel_metric('No procesadas',$due);panel_metric('Procesadas',$processed);panel_metric('Propuestas pendientes',$pending);echo '</div><section class="card"><form method="get" class="switcher"><input type="hidden" name="v" value="directory_quality">';select_field('filter','Mostrar',['unreviewed'=>'No procesadas (nuevas o modificadas)','processed'=>'Procesadas','errors'=>'Errores / consultas sin confirmar','missing'=>'Con datos ausentes (incluidas revisadas)','pending'=>'Propuestas pendientes','all'=>'Todas'],$filter);echo '<button class="secondary">Filtrar</button></form>';
  if(!empty($d['courses'][$cid]['closed'])){echo '<p>Curso vigente cerrado; revisión en modo consulta.</p></section></div>';return;}
- $selection=[];foreach($all as $id=>$ent)$selection[]=['id'=>(string)$id,'name'=>$ent['name']];echo '<div data-aq-root data-csrf="'.h($_SESSION['csrf']).'" data-aq-all="'.h(json_encode($selection,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'"><div class="actions"><button type="button" class="secondary" data-aq-select>Seleccionar esta página</button><button type="button" class="secondary" data-aq-select-all>Seleccionar todas las fichas del filtro ('.h(count($all)).')</button><button type="button" class="secondary" data-aq-clear>Limpiar selección</button></div>';aq_controls($d);
- if(!$all)echo '<p>No hay fichas para este filtro. Consulte las propuestas pendientes u otro filtro.</p>';
+ $selection=[];foreach($all as $id=>$ent)$selection[]=['id'=>(string)$id,'name'=>$ent['name'],'revision'=>(($d['directory_quality'][$id]['state']??'')==='Pendiente de revisión'&&($d['directory_quality'][$id]['snapshot']??'')===aq_snapshot($ent))?$d['directory_quality'][$id]['snapshot']:''];echo '<div data-aq-root data-csrf="'.h($_SESSION['csrf']).'" data-aq-all="'.h(json_encode($selection,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'"><div class="actions"><button type="button" class="secondary" data-aq-select>Seleccionar esta página</button><button type="button" class="secondary" data-aq-select-all>Seleccionar todas las fichas del filtro ('.h(count($all)).')</button><label class="check"><input type="checkbox" data-aq-master> Marcar todas las fichas del filtro</label><button type="button" class="secondary" data-aq-clear>Limpiar selección</button></div>';aq_controls($d);
+ echo '<div class="actions"><label class="check"><input type="checkbox" data-aq-approve-confirm> He revisado las fuentes de TODAS las propuestas de las fichas seleccionadas y autorizo su incorporación.</label><button type="button" data-aq-approve>Incorporar propuestas de las fichas seleccionadas</button><p data-aq-approve-result role="status" aria-live="polite"></p></div>';if(!$all)echo '<p>No hay fichas para este filtro. Consulte las propuestas pendientes u otro filtro.</p>';
  foreach(array_slice($all,($page-1)*30,30,true) as $mid=>$e){$r=$d['directory_quality'][$mid]??[];echo '<article class="aq-record"><label class="check"><input type="checkbox" data-aq-item value="'.h($mid).'" data-name="'.h($e['name']).'"> <strong>'.h(company_display($e)).'</strong></label><p>'.h(company_zone_label($e)).' · '.count(aq_missing($e)).' campos pendientes · <span data-aq-row-status>'.h($r['state']??'Sin analizar').'</span></p><details><summary>Datos pendientes y propuesta</summary>';aq_review_ui($d,(string)$mid,true);echo '<p><a href="?v=directory&amp;mode=master&amp;e='.h($mid).'">Abrir ficha completa</a></p></details></article>';}
  echo '</div><div class="actions">';if($page>1)echo '<a class="button secondary" href="?v=directory_quality&amp;filter='.h($filter).'&amp;page='.($page-1).'">Anterior</a>';echo '<span>Página '.h($page).' de '.h($pages).'</span>';if($page<$pages)echo '<a class="button secondary" href="?v=directory_quality&amp;filter='.h($filter).'&amp;page='.($page+1).'">Siguiente</a>';echo '</div></section></div>';
 }

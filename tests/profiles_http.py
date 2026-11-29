@@ -262,6 +262,13 @@ with tempfile.TemporaryDirectory() as td:
    d=db();check(d['companies'][e1]['website']=='https://example.invalid' and d['companies'][e1]['phone']=='922111111','solo campo ausente aprobado se incorpora')
    check(d['directory_verification'][e1]['website']['source']=='https://example.invalid/company','fuente por campo conservada')
    check(d['directory_quality'][e1]['state']=='Pendiente de revisión' and 'website' not in d['directory_quality'][e1]['patch'],'aprobación parcial conserva propuestas restantes')
+   rev=d['directory_quality'][e1]['snapshot'];d['directory_quality'][e1]['patch']['sector']='Servicios ficticios';d['companies'][e1]['sector']=''
+   (data/'data.json').write_text(json.dumps(d))
+   rev=subprocess.check_output(['php','-r','require $argv[1]."/lib.php";define("FPDUAL_ENTRY",true);require $argv[1]."/panels.php";$d=json_decode(file_get_contents($argv[2]),true);echo aq_snapshot($d["companies"][$argv[3]]);',str(work),str(data/'data.json'),e1],text=True)
+   d=db();d['directory_quality'][e1]['snapshot']=rev;(data/'data.json').write_text(json.dumps(d))
+   res=post(a,'aq_apply_json',e=e1,revision=rev,confirm='yes',all_fields='yes').json()
+   check('sector' in res['applied'] and 'phone' in res['blocked'],'aprobación en bloque guarda dato válido y conserva conflicto')
+   check(db()['companies'][e1]['phone']=='922111111','aprobación masiva no sobrescribe contacto')
    # Regression: postal catalogue with trailing space after reversing article.
    (work/'postal-tenerife.csv').write_text('codigo_postal,municipio_nombre,entidad_singular_nombre,nucleo_nombre\n38650,Arona,Cristianos (Los),Los Cristianos\n38686,Guía de Isora,Alcalá,Alcalá\n',encoding='utf-8')
    d=db();ent=d['companies'][e1]
