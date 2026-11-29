@@ -325,7 +325,7 @@ function ps_professional_sources():void{
 }
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
- cs_admin_ui($d,$dir);ps_link_ui($d,$dir);ps_professional_sources();ps_professional_candidates_ui($d,$dir);ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
+ cs_admin_ui($d,$dir);cs_history_ui($d,$dir);ps_link_ui($d,$dir);ps_professional_sources();ps_professional_candidates_ui($d,$dir);ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
  try{$db=ps_store($dir);if(!$db){echo '<p>'.h(!class_exists('PDO')||!in_array('sqlite',PDO::getAvailableDrivers(),true)?'La extensión PDO SQLite no está disponible en PHP. Ejecute el actualizador de DualFP.':'El repositorio privado BORME no está inicializado. Ejecute el actualizador de DualFP.').'</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
  if($days===0)echo '<p>Repositorio preparado correctamente. Todavía no hay publicaciones procesadas. Autorice la investigación para comenzar.</p>';
