@@ -35,6 +35,7 @@ APACHE=0
 TIMER=0
 BORME_TIMER=0
 CORPORATE_TIMER=0
+DISCOVERY_TIMER=0
 MAINT=0
 MUTATING=0
 NEW_FILES=()
@@ -47,6 +48,7 @@ cleanup() {
     if (( rc != 0 && MUTATING )); then
       echo "Error en actualizacion. Restaurando archivos de aplicacion desde $BACKUP" >&2
       # Puede haber arrancado Apache antes de fallar la activacion del temporizador.
+      if [[ -f /etc/systemd/system/fpdual-discovery.timer ]]; then systemctl disable --now fpdual-discovery.timer && systemctl stop fpdual-discovery.service || { echo 'No se pudo detener prospección activa.' >&2; exit 1; }; fi
       systemctl disable --now fpdual-corporate.timer 2>/dev/null || true
       if [[ -f /etc/systemd/system/fpdual-corporate.service ]]; then systemctl stop fpdual-corporate.service || { echo 'No se pudo detener el trabajador corporativo.' >&2; exit 1; }; fi
       if ! systemctl stop fpdual-borme.timer fpdual-borme.service fpdual-worker.timer fpdual-worker.service apache2; then
@@ -67,6 +69,7 @@ cleanup() {
     if (( TIMER )); then systemctl start fpdual-worker.timer || rc=1; fi
     if (( BORME_TIMER )); then systemctl start fpdual-borme.timer || rc=1; fi
     if (( CORPORATE_TIMER )); then systemctl enable --now fpdual-corporate.timer || rc=1; fi
+    if (( DISCOVERY_TIMER )); then systemctl enable --now fpdual-discovery.timer || rc=1; fi
   fi
   rm -rf -- "$WORK"
   if (( rc != 0 )); then echo "Actualizacion no completada. Copia: ${BACKUP:-no creada}" >&2; fi
@@ -84,8 +87,8 @@ if [[ -n "$EXPECTED_REV" && "$REV" != "$EXPECTED_REV" ]]; then
   exit 1
 fi
 source ubuntu/backup-lib.sh
-FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
-for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer ubuntu/borme-worker.py tools/borme_candidates.py ubuntu/corporate-worker.php ubuntu/fpdual-corporate.service ubuntu/fpdual-corporate.timer; do
+FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php discovery.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
+for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer ubuntu/borme-worker.py tools/borme_candidates.py ubuntu/corporate-worker.php ubuntu/fpdual-corporate.service ubuntu/fpdual-corporate.timer ubuntu/discovery-worker.php ubuntu/fpdual-discovery.service ubuntu/fpdual-discovery.timer; do
   [[ -s "$f" && ! -L "$f" ]] || { echo "Archivo ausente o no valido: $f" >&2; exit 1; }
 done
 echo 'Validando revision descargada con las pruebas locales...'
@@ -107,7 +110,9 @@ systemctl is-active --quiet apache2 && APACHE=1
 systemctl is-active --quiet fpdual-worker.timer && TIMER=1
 systemctl is-active --quiet fpdual-borme.timer && BORME_TIMER=1
 systemctl is-active --quiet fpdual-corporate.timer && CORPORATE_TIMER=1
+systemctl is-active --quiet fpdual-discovery.timer && DISCOVERY_TIMER=1
 MAINT=1
+if [[ -f /etc/systemd/system/fpdual-discovery.timer ]]; then systemctl stop fpdual-discovery.timer fpdual-discovery.service; fi
 if [[ -f /etc/systemd/system/fpdual-corporate.timer ]]; then systemctl stop fpdual-corporate.timer fpdual-corporate.service; fi
 # Stop the independent BORME writer before archiving SQLite and its WAL.
 if [[ -f /etc/systemd/system/fpdual-borme.timer ]]; then systemctl stop fpdual-borme.timer fpdual-borme.service; fi
@@ -132,7 +137,7 @@ install -d -o root -g root -m 0700 /var/backups/fpdual
 BACKUP=$(mktemp /var/backups/fpdual/update-XXXXXXXX.tar.gz)
 chmod 0600 "$BACKUP"
 BORME_BACKUP=()
-for f in fpdual-borme.service fpdual-borme.timer fpdual-corporate.service fpdual-corporate.timer; do
+for f in fpdual-borme.service fpdual-borme.timer fpdual-corporate.service fpdual-corporate.timer fpdual-discovery.service fpdual-discovery.timer; do
   if [[ -f "/etc/systemd/system/$f" ]]; then BORME_BACKUP+=("etc/systemd/system/$f"); else NEW_FILES+=("etc/systemd/system/$f"); fi
 done
 fpdual_backup_create / "$BACKUP" etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer "${BORME_BACKUP[@]}"
@@ -140,7 +145,7 @@ BACKUP_VERIFIED_AT=$(date +%s)
 BACKUP_BYTES=$(stat -c %s -- "$BACKUP")
 echo "Copia privada: $BACKUP"
 for f in "${FILES[@]}" postal-tenerife.csv; do [[ -e "/var/www/fpdual/$f" || -L "/var/www/fpdual/$f" ]] || NEW_FILES+=("var/www/fpdual/$f"); done
-for f in revision backup-status.json borme-worker.py borme_candidates.py corporate-worker.php corporate_sources.php; do [[ -e "/usr/local/lib/fpdual/$f" || -L "/usr/local/lib/fpdual/$f" ]] || NEW_FILES+=("usr/local/lib/fpdual/$f"); done
+for f in revision backup-status.json borme-worker.py borme_candidates.py corporate-worker.php corporate_sources.php discovery-worker.php discovery.php; do [[ -e "/usr/local/lib/fpdual/$f" || -L "/usr/local/lib/fpdual/$f" ]] || NEW_FILES+=("usr/local/lib/fpdual/$f"); done
 MUTATING=1
 for f in "${FILES[@]}"; do install -o root -g root -m 0644 "$f" /var/www/fpdual/; done
 # Obtain the public reference catalogue without transferring any personal data.
@@ -157,7 +162,9 @@ php -r 'exit(extension_loaded("pdo_sqlite")?0:1);'
 install -o root -g root -m 0644 ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer /etc/systemd/system/
 install -o root -g root -m 0644 ubuntu/corporate-worker.php corporate_sources.php /usr/local/lib/fpdual/
 install -o root -g root -m 0644 ubuntu/fpdual-corporate.service ubuntu/fpdual-corporate.timer /etc/systemd/system/
-for f in /var/www/fpdual/*.php /usr/local/lib/fpdual/worker.php /usr/local/lib/fpdual/corporate-worker.php /usr/local/lib/fpdual/corporate_sources.php; do php -l "$f" >/dev/null; done
+install -o root -g root -m 0644 ubuntu/discovery-worker.php discovery.php /usr/local/lib/fpdual/
+install -o root -g root -m 0644 ubuntu/fpdual-discovery.service ubuntu/fpdual-discovery.timer /etc/systemd/system/
+for f in /var/www/fpdual/*.php /usr/local/lib/fpdual/worker.php /usr/local/lib/fpdual/corporate-worker.php /usr/local/lib/fpdual/corporate_sources.php /usr/local/lib/fpdual/discovery-worker.php /usr/local/lib/fpdual/discovery.php; do php -l "$f" >/dev/null; done
 bash ubuntu/landing-assets.sh --check-installed
 apache2ctl configtest
 systemctl daemon-reload
@@ -177,6 +184,7 @@ if (( TIMER )); then systemctl start fpdual-worker.timer; fi
 # Enable only the timer; the private authorization flag remains untouched.
 systemctl enable --now fpdual-borme.timer
 systemctl enable --now fpdual-corporate.timer
+systemctl enable --now fpdual-discovery.timer
 MUTATING=0
 MAINT=0
 echo "Actualizacion completada: $REV"
