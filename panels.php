@@ -1127,6 +1127,17 @@ function ga_assign_panel(array $d,string $cid,string $gid,bool $ed):void{
  foreach($allStudents as $sid=>$s){echo '<details><summary>'.h($s['name'].' · '.ga_status_label($s)).'</summary>';foreach(array_reverse($d['student_feoe_history'][$cid][$sid]??[]) as $r)echo '<p>'.h($r['at'].' · '.$r['state'].' · '.$r['reason']).'</p>';if($ed){form_start('student_feoe_status',['c'=>$cid,'sid'=>$sid,'student_revision'=>ga_student_revision($s),'operation'=>ga_withdrawn($s)?'reactivate':'withdraw']);input('reason','Motivo');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmar cambio de estado y, si procede, liberar la plaza anterior</label>';end_form(ga_withdrawn($s)?'Reactivar alumno':'Registrar renuncia');}echo '</details>';}echo '</section>';
 }
 
+function ga_individual_history(array $d,string $cid,string $sid):void{
+ $st=$d['students'][$cid][$sid]??null;if(!$st)return;ga_scope($d,$cid,$st['group']);
+ echo '<section class="card"><h2>Histórico individual FEOE</h2><p>Estado actual: '.h(ga_status_label($st)).'</p>';
+ $prev=fc_previous_totals($d,$cid,$sid,date('Y-m-d'));
+ echo '<p>Horas anteriores revisadas: '.h(fc_h($prev['reviewed'])).' · Pendientes de revisión: '.h(fc_h($prev['pending'])).'</p>';
+ echo '<h3>Renuncias y reactivaciones</h3>';
+ foreach(array_reverse($d['student_feoe_history'][$cid][$sid]??[]) as $r)echo '<p>'.h($r['at'].' · '.($r['state']==='withdrawn'?'Renuncia':'Reactivación').' · '.$r['reason']).'</p>';
+ echo '<h3>Cambios de asignación</h3><div class="scroll"><table><thead><tr><th>Fecha</th><th>Anterior</th><th>Nueva</th><th>Motivo / origen</th><th>Responsable</th></tr></thead><tbody>';
+ foreach(array_reverse($d['group_assignment_history'][$cid][$sid]??[]) as $r){$actor=$r['actor']??'';echo '<tr><td>'.h($r['at']).'</td><td>'.h(implode(' · ',array_filter(ga_assign_description($d,$r['before'])))).'</td><td>'.h(implode(' · ',array_filter(ga_assign_description($d,$r['after'])))).'</td><td>'.h($r['source']??'').'</td><td>'.h($actor==='admin'?'Administrador':($d['accounts'][$actor]['name']??'Cuenta histórica')).'</td></tr>';}
+ echo '</tbody></table></div></section>';
+}
 function ga_assign_description(array $d,array $r):array{
  $lid=(string)($r['company']??'');$e=$d['companies'][master_id($lid)]??[];return [$lid!==''?($e['name']??'Empresa histórica · '.$lid):'Sin asignar',$e['sites'][$r['site']??'']['name']??($r['site']??''),$e['tutors'][$r['tutor']??'']['name']??($r['tutor']??'')];
 }
