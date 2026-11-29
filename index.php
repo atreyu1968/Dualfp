@@ -135,19 +135,19 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if(field('confirm')!=='yes'||!password_verify(field('current_password',72),admin_hash($d,$cfg)))fail('Confirme la operación con la contraseña actual',403);
   $mode=field('mode');if(!in_array($mode,['archive','trash','restore','purge'],true))fail('Operación inválida');
   $ids=$_POST['selected']??[];if(!is_array($ids)||!$ids||count($ids)>1000)fail('Seleccione entre 1 y 1000 fichas');
-  $ids=array_unique($ids);$done=0;$blocked=0;
+  $ids=array_unique($ids);$done=0;$blocked=0;$blockedDetails=[];
   foreach($ids as $id){if(!is_string($id)||!isset($d['companies'][$id]))fail('Ficha inválida');}
   foreach($ids as $id){
    if($mode==='purge'){
-    if(($d['companies'][$id]['directory_state']??'')!=='trash'||company_delete_blockers($d,$id)){$blocked++;continue;}
+    $reasons=company_trash_blockers($d,$id);if($reasons){$blocked++;$blockedDetails[]=$d['companies'][$id]['name'].': '.implode(', ',$reasons);continue;}
     foreach($d['links'] as &$ls)foreach(array_keys($ls) as $key)if(master_id((string)$key)===$id)unset($ls[$key]);unset($ls);
-    unset($d['companies'][$id],$d['campaign_permissions'][$id]);
+    unset($d['companies'][$id],$d['campaign_permissions'][$id],$d['directory_quality'][$id],$d['directory_verification'][$id],$d['directory_changes'][$id],$d['first_contact'][$id],$d['company_course_history'][$id]);
    }elseif($mode==='restore'){unset($d['companies'][$id]['directory_state'],$d['companies'][$id]['directory_state_at']);}
    else{$d['companies'][$id]['directory_state']=$mode;$d['companies'][$id]['directory_state_at']=date(DATE_ATOM);}
    audit($d,'Gestión de directorio: '.$mode,$cid,$id);$done++;
   }
   unset($_SESSION['imp_batch'],$_SESSION['mc_batch']);
-  flash($done.' fichas procesadas. '.($blocked?$blocked.' conservadas por referencias históricas o por no estar en papelera.':''));
+  flash($done.' fichas procesadas. '.($blocked?$blocked.' conservadas: '.implode(' · ',$blockedDetails):''));
   $returnState=field('state');if(!in_array($returnState,['active','archive','trash'],true))$returnState='trash';$back='?v=directory&c='.rawurlencode($cid).'&manage=1&state='.$returnState;break;
  case 'unlink_company':
  case 'delete_company':
@@ -386,8 +386,8 @@ function upload_form(string $cid,string $eid,array $options=[]): void {global $d
 
 <h2><?=h(['active'=>'Empresas activas','archive'=>'Archivo de empresas','trash'=>'Papelera de empresas'][$managementState])?></h2><div class="actions"><?php foreach(['active'=>'Activas','archive'=>'Archivadas','trash'=>'Papelera'] as $st=>$label){echo '<a class="button secondary" href="'.h($dbase.'&manage=1&state='.$st).'">'.h($label.' ('.$managementCounts[$st].')').'</a>';}?></div><p>Seleccione empresas, incluso sin grupo. Archivar o enviar a papelera las retira del directorio activo sin borrar sus expedientes; las colaboraciones y documentos históricos se conservan. La eliminación definitiva solo está disponible para fichas en papelera sin referencias protegidas.</p>
 <?php if($ed){form_start('directory_manage',['c'=>$cid,'state'=>$managementState]);$ops=match($managementState){'trash'=>['restore'=>'Restaurar al directorio activo','purge'=>'Eliminar definitivamente de la papelera'],'archive'=>['restore'=>'Restaurar al directorio activo','trash'=>'Enviar a papelera'],default=>['trash'=>'Enviar a papelera','archive'=>'Archivar']};select_field('mode','Operación',$ops);} ?>
-<div class="scroll"><table><thead><tr><th>Seleccionar</th><th>Empresa</th><th>Localidad</th><th>Situación</th></tr></thead><tbody>
-<?php foreach($d['companies'] as $mid=>$ent){$state=$ent['directory_state']??'';if(($state?:'active')!==$managementState)continue;echo '<tr><td>';if($ed)echo '<input type="checkbox" name="selected[]" value="'.h((string)$mid).'" aria-label="Seleccionar '.h($ent['name']).'">';echo '</td><td>'.h($ent['name']).'</td><td>'.h($ent['zone']??'').'</td><td>'.h(['archive'=>'Archivada','trash'=>'Papelera'][$state]??'Activa').'</td></tr>';} ?>
+<div class="scroll"><table><thead><tr><th>Seleccionar</th><th>Empresa</th><th>Localidad</th><th>Situación</th><th>Eliminación definitiva</th></tr></thead><tbody>
+<?php foreach($d['companies'] as $mid=>$ent){$state=$ent['directory_state']??'';if(($state?:'active')!==$managementState)continue;echo '<tr><td>';if($ed)echo '<input type="checkbox" name="selected[]" value="'.h((string)$mid).'" aria-label="Seleccionar '.h($ent['name']).'">';echo '</td><td>'.h($ent['name']).'</td><td>'.h($ent['zone']??'').'</td><td>'.h(['archive'=>'Archivada','trash'=>'Papelera'][$state]??'Activa').'</td><td>';if($state==='trash'){$reasons=company_trash_blockers($d,(string)$mid);echo h($reasons?'Protegida: '.implode(' · ',$reasons):'Disponible · sin alumnado registrado ni referencias protegidas');}else echo '—';echo '</td></tr>';} ?>
 </tbody></table></div>
 <?php if($ed){input('current_password','Contraseña actual de administración','','password',true);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la operación seleccionada para estas fichas.</label>';end_form('Aplicar a seleccionadas');} ?>
 <p><?php a('directory','Volver al directorio activo',$cid);?></p>
