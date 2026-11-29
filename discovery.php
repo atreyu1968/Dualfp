@@ -159,3 +159,36 @@ function ds_execute_query(string $dir,PDO $db,array &$query,callable $search,str
  }catch(Throwable $e){$query['state']='failed';$query['error']='Consulta o almacenamiento no completado';}
  $query['finished']=$now;return true;
 }
+
+/** Reviewed identity fields only: search titles are not legal names. */
+function ds_identity_matches(array $candidate,array $profile,array $companies):array{
+ $out=[];
+ $add=function(string $id,string $reason)use(&$out,$companies){
+  if(!isset($companies[$id]))return;
+  $p=$companies[$id];$out[$id]??=['company'=>$id,'name'=>$p['name']??'','municipality'=>$p['municipality']??'','inactive'=>!empty($p['directory_state']),'reasons'=>[]];
+  if(!in_array($reason,$out[$id]['reasons'],true))$out[$id]['reasons'][]=$reason;
+ };
+ foreach(ds_domain_matches($candidate,$companies) as $r)$add($r['company'],'same_domain');
+ $idx=imp_index($companies);
+ $nif=imp_nif($profile['nif']??'');
+ if($nif!=='')foreach(array_keys($idx['nif'][$nif]??[]) as $id)$add((string)$id,'same_published_nif');
+ foreach(['name','trade_name'] as $field){
+  $name=imp_norm($profile[$field]??'');if($name==='')continue;
+  foreach(['name','trade'] as $type)foreach(array_keys($idx[$type][$name]??[]) as $id)$add((string)$id,'same_name');
+  $base=ps_cross_name($profile[$field]);
+  if(strlen($base)<5||empty($profile['municipality']))continue;
+  foreach($companies as $id=>$p){
+   if(location_norm($p['municipality']??'')!==location_norm($profile['municipality']))continue;
+   foreach(['name','trade_name'] as $k)if(ps_cross_name($p[$k]??'')===$base)$add((string)$id,'similar_legal_name_same_municipality');
+  }
+ }
+ return array_values($out);
+}
+function ds_cross_sources(array $profile,?array $borme,array $professional):array{
+ $out=['borme'=>null,'professional'=>[]];
+ $name=$profile['name']??'';$town=$profile['municipality']??'';
+ if(trim($name)==='')return $out;
+ if($borme!==null)$out['borme']=ps_cross_find($borme,$name,$town);
+ $out['professional']=ps_cross_find($professional,$name,$town);
+ return $out;
+}
