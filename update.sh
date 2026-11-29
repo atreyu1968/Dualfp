@@ -25,10 +25,15 @@ if ! php -r 'exit(extension_loaded("mbstring")?0:1);'; then
   apt-get update
   apt-get install -y php-mbstring
 fi
+if ! command -v python3 >/dev/null || ! php -r 'exit(extension_loaded("pdo_sqlite")?0:1);'; then
+  apt-get update
+  apt-get install -y python3 php-sqlite3
+fi
 WORK=$(mktemp -d /tmp/fpdual-update.XXXXXX)
 BACKUP=''
 APACHE=0
 TIMER=0
+BORME_TIMER=0
 MAINT=0
 MUTATING=0
 NEW_FILES=()
@@ -41,7 +46,7 @@ cleanup() {
     if (( rc != 0 && MUTATING )); then
       echo "Error en actualizacion. Restaurando archivos de aplicacion desde $BACKUP" >&2
       # Puede haber arrancado Apache antes de fallar la activacion del temporizador.
-      if ! systemctl stop fpdual-worker.timer fpdual-worker.service apache2; then
+      if ! systemctl stop fpdual-borme.timer fpdual-borme.service fpdual-worker.timer fpdual-worker.service apache2; then
         echo 'No se pudieron detener los servicios; no se sustituira codigo en caliente. Restaure desde la copia en mantenimiento.' >&2
         rm -rf -- "$WORK"
         exit 1
@@ -57,6 +62,7 @@ cleanup() {
     systemctl daemon-reload || rc=1
     if (( APACHE )); then systemctl start apache2 || rc=1; fi
     if (( TIMER )); then systemctl start fpdual-worker.timer || rc=1; fi
+    if (( BORME_TIMER )); then systemctl start fpdual-borme.timer || rc=1; fi
   fi
   rm -rf -- "$WORK"
   if (( rc != 0 )); then echo "Actualizacion no completada. Copia: ${BACKUP:-no creada}" >&2; fi
@@ -74,8 +80,8 @@ if [[ -n "$EXPECTED_REV" && "$REV" != "$EXPECTED_REV" ]]; then
   exit 1
 fi
 source ubuntu/backup-lib.sh
-FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
-for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer; do
+FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
+for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer ubuntu/borme-worker.py tools/borme_candidates.py; do
   [[ -s "$f" && ! -L "$f" ]] || { echo "Archivo ausente o no valido: $f" >&2; exit 1; }
 done
 echo 'Validando revision descargada con las pruebas locales...'
@@ -95,7 +101,10 @@ else
 fi
 systemctl is-active --quiet apache2 && APACHE=1
 systemctl is-active --quiet fpdual-worker.timer && TIMER=1
+systemctl is-active --quiet fpdual-borme.timer && BORME_TIMER=1
 MAINT=1
+# Stop the independent BORME writer before archiving SQLite and its WAL.
+if [[ -f /etc/systemd/system/fpdual-borme.timer ]]; then systemctl stop fpdual-borme.timer fpdual-borme.service; fi
 systemctl stop fpdual-worker.timer
 # No interrumpir un envio en curso: esperar al trabajador antes de copiar.
 for ((i=0; i<60; i++)); do
@@ -116,12 +125,16 @@ DATA_LOCK=1
 install -d -o root -g root -m 0700 /var/backups/fpdual
 BACKUP=$(mktemp /var/backups/fpdual/update-XXXXXXXX.tar.gz)
 chmod 0600 "$BACKUP"
-fpdual_backup_create / "$BACKUP" etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer
+BORME_BACKUP=()
+for f in fpdual-borme.service fpdual-borme.timer; do
+  if [[ -f "/etc/systemd/system/$f" ]]; then BORME_BACKUP+=("etc/systemd/system/$f"); else NEW_FILES+=("etc/systemd/system/$f"); fi
+done
+fpdual_backup_create / "$BACKUP" etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer "${BORME_BACKUP[@]}"
 BACKUP_VERIFIED_AT=$(date +%s)
 BACKUP_BYTES=$(stat -c %s -- "$BACKUP")
 echo "Copia privada: $BACKUP"
 for f in "${FILES[@]}" postal-tenerife.csv; do [[ -e "/var/www/fpdual/$f" || -L "/var/www/fpdual/$f" ]] || NEW_FILES+=("var/www/fpdual/$f"); done
-for f in revision backup-status.json; do [[ -e "/usr/local/lib/fpdual/$f" || -L "/usr/local/lib/fpdual/$f" ]] || NEW_FILES+=("usr/local/lib/fpdual/$f"); done
+for f in revision backup-status.json borme-worker.py borme_candidates.py; do [[ -e "/usr/local/lib/fpdual/$f" || -L "/usr/local/lib/fpdual/$f" ]] || NEW_FILES+=("usr/local/lib/fpdual/$f"); done
 MUTATING=1
 for f in "${FILES[@]}"; do install -o root -g root -m 0644 "$f" /var/www/fpdual/; done
 # Obtain the public reference catalogue without transferring any personal data.
@@ -131,6 +144,8 @@ if wget -q --timeout=20 --tries=2 -O "$WORK/postal.csv" 'https://raw.githubuserc
 else echo 'Aviso: no se pudo descargar el catálogo postal; se conserva el anterior.'; fi
 install -o root -g root -m 0644 ubuntu/worker.php /usr/local/lib/fpdual/worker.php
 install -o root -g root -m 0644 ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer /etc/systemd/system/
+install -o root -g root -m 0644 ubuntu/borme-worker.py tools/borme_candidates.py /usr/local/lib/fpdual/
+install -o root -g root -m 0644 ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer /etc/systemd/system/
 for f in /var/www/fpdual/*.php /usr/local/lib/fpdual/worker.php; do php -l "$f" >/dev/null; done
 bash ubuntu/landing-assets.sh --check-installed
 apache2ctl configtest
@@ -148,6 +163,8 @@ exec 9>&-
 DATA_LOCK=0
 if (( APACHE )); then systemctl start apache2; fi
 if (( TIMER )); then systemctl start fpdual-worker.timer; fi
+# Enable only the timer; the private authorization flag remains untouched.
+systemctl enable --now fpdual-borme.timer
 MUTATING=0
 MAINT=0
 echo "Actualizacion completada: $REV"
