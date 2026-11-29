@@ -147,6 +147,42 @@ function ps_professional_batch(array &$d,string $dir):string{
  }
  audit($d,'Importación autorizada de candidatos profesionales: '.$added,$d['settings']['active']);flash($added.' candidatos pendientes registrados; '.$skipped.' ya existentes omitidos. No se ha modificado el directorio.');return '?v=public_sources';
 }
+// Cross-source matches are evidence for review, never proof of legal identity.
+function ps_cross_name(string $name):string{
+ $name=imp_norm($name);
+ return trim(preg_replace('/\s+(?:s\s*l\s*u|s\s*l|s\s*a\s*u|s\s*a|sociedad limitada unipersonal|sociedad limitada|sociedad anonima)$/D','',$name)??$name);
+}
+function ps_cross_add(array &$idx,string $id,string $name,string $town,string $url,string $state):void{
+ $exact=imp_norm($name);$base=ps_cross_name($name);if($exact===''||$base==='')return;
+ $row=['id'=>$id,'name'=>$name,'town'=>$town,'url'=>$url,'state'=>$state,'exact'=>$exact];
+ $idx[$base][$id]=$row;
+}
+function ps_cross_find(array $idx,string $name,string $town):array{
+ $exact=imp_norm($name);$base=ps_cross_name($name);$found=[];
+ foreach($idx[$base]??[] as $r){
+  if($r['state']==='discarded')continue;
+  if($r['exact']===$exact)$r['confidence']='Denominación coincidente';
+  elseif(strlen($base)>=5&&location_norm($r['town'])===location_norm($town))$r['confidence']='Posible relación (denominación sin forma jurídica y municipio)';
+  else continue;
+  $found[]=$r;
+ }
+ return $found;
+}
+function ps_cross_professional(array $d):array{
+ $idx=[];foreach($d['professional_candidates']??[] as $id=>$r){$p=$r['profile'];ps_cross_add($idx,(string)$id,$p['name'],$p['municipality'],$r['source_url'],$r['state']??'pending');}return $idx;
+}
+function ps_cross_borme(array $d,string $dir):?array{
+ try{$db=ps_store($dir);if(!$db)return null;$idx=[];
+ $q=$db->query('SELECT payload FROM candidates');while($raw=$q->fetchColumn()){$r=ps_candidate(json_decode($raw,true)??[]);if($r)ps_cross_add($idx,$r['ref'],$r['name'],$r['town'],$r['source'],$d['public_source_reviews'][$r['ref']]['state']??'pending');}
+ return $idx;
+ }catch(Throwable $e){return null;}
+}
+function ps_cross_ui(?array $idx,string $name,string $town):void{
+ if($idx===null){echo 'No disponible';return;}
+ $matches=ps_cross_find($idx,$name,$town);if(!$matches){echo 'Sin coincidencia nominal';return;}
+ foreach(array_slice($matches,0,5) as $r){echo '<div><a href="'.h($r['url']).'" target="_blank" rel="noopener noreferrer">'.h($r['name']).'</a> · '.h($r['town']).'<br><small>'.h($r['confidence']).'</small></div>';}
+ if(count($matches)>5)echo '<small>+'.h(count($matches)-5).' coincidencias</small>';
+}
 function ps_professional_matches(array $idx,array $p):array{
  return array_values(array_unique(array_merge(imp_matches($idx,$p),array_keys($idx['name'][imp_norm($p['name'])]??[]))));
 }
@@ -168,7 +204,7 @@ function ps_professional_review(array &$d,string $dir):string{
  }
  audit($d,'Revisión profesional: '.$decision,$d['settings']['active']);flash($changed.' candidatos procesados; '.$skipped.' omitidos por coincidencia o estado.');return '?v=public_sources';
 }
-function ps_professional_candidates_ui(array $d):void{
+function ps_professional_candidates_ui(array $d,string $dir):void{
  $catalog=ps_professional_catalog();$options=[];foreach($catalog as $key=>$entry)$options[$key]=$entry[0];
  echo '<section class="card"><h2>Candidatos profesionales</h2><p>Registro individual de despachos empresariales. No introduzca datos privados ni registros cuyo uso no esté autorizado.</p>';
  if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_professional');select_field('source','Colegio o registro',$options);input('name','Nombre del despacho o empresa','','text',true);select_field('municipality','Municipio',array_combine(['Arona','Adeje','Guía de Isora','Santiago del Teide'],['Arona','Adeje','Guía de Isora','Santiago del Teide']));input('location_source','Enlace a la fuente oficial','','url',true);input('website','Web corporativa (opcional)','','url');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado individualmente el registro y las condiciones de reutilización.</label>';end_form('Registrar candidato');}
@@ -176,13 +212,13 @@ function ps_professional_candidates_ui(array $d):void{
  echo '<h3>Importar listado autorizado</h3><p>CSV UTF-8 separado por punto y coma o lista JSON. Hasta 200 registros. Campos: source;name;municipality;location_source;website. Códigos de fuente: gestores, registro, economistas, fincas, abogados.</p>';
  form_start('ps_professional_batch',[],true);select_field('format','Formato',['csv'=>'CSV','json'=>'JSON']);echo '<label>Archivo<input type="file" name="professional_file" accept=".csv,.json" required></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> Dispongo de autorización para reutilizar este listado y he comprobado las fuentes.</label>';end_form('Importar a candidatos pendientes');
  }
- $idx=imp_index($d['companies']);$editable=empty($d['courses'][$d['settings']['active']]['closed']);
+ $cross=ps_cross_borme($d,$dir);$idx=imp_index($d['companies']);$editable=empty($d['courses'][$d['settings']['active']]['closed']);
  $states=['pending'=>'Pendientes','reviewed'=>'Revisados','discarded'=>'Descartados','imported'=>'Incorporados','all'=>'Todos'];$filter=(string)($_GET['professional_state']??'pending');if(!isset($states[$filter]))$filter='pending';
  echo '<p>';foreach($states as $key=>$label)echo '<a href="?v=public_sources&amp;professional_state='.h($key).'">'.h($label).'</a> · ';echo '</p>';
  if($editable){form_start('ps_professional_review');echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
- echo '<div class="scroll"><table><thead><tr>'.($editable?'<th>Selección</th>':'').'<th>Despacho</th><th>Municipio</th><th>Fuente</th><th>Coincidencias</th><th>Estado</th></tr></thead><tbody>';
+ echo '<div class="scroll"><table><thead><tr>'.($editable?'<th>Selección</th>':'').'<th>Despacho</th><th>Municipio</th><th>Fuente</th><th>Coincidencias en directorio</th><th>Coincidencias BORME</th><th>Estado</th></tr></thead><tbody>';
  $page=max(1,(int)($_GET['professional_page']??1));$offset=($page-1)*50;$count=0;
- foreach(array_reverse($d['professional_candidates']??[],true) as $id=>$r){$state=$r['state']??'pending';if($filter!=='all'&&$state!==$filter)continue;if($count++<$offset||$count>$offset+50)continue;$p=$r['profile'];$matches=ps_professional_matches($idx,$p);echo '<tr>';if($editable)echo $state==='imported'?'<td>—</td>':'<td><input type="checkbox" name="professional_ids[]" value="'.h($id).'"></td>';echo '<td>'.h($p['name']).'</td><td>'.h($p['municipality']).'</td><td><a href="'.h($r['source_url']).'" target="_blank" rel="noopener noreferrer">'.h($catalog[$r['source']][0]??'Fuente').'</a></td><td>'.h(count($matches)).'</td><td>'.h($states[$state]??'Pendientes').'</td></tr>';}
+ foreach(array_reverse($d['professional_candidates']??[],true) as $id=>$r){$state=$r['state']??'pending';if($filter!=='all'&&$state!==$filter)continue;if($count++<$offset||$count>$offset+50)continue;$p=$r['profile'];$matches=ps_professional_matches($idx,$p);echo '<tr>';if($editable)echo $state==='imported'?'<td>—</td>':'<td><input type="checkbox" name="professional_ids[]" value="'.h($id).'"></td>';echo '<td>'.h($p['name']).'</td><td>'.h($p['municipality']).'</td><td><a href="'.h($r['source_url']).'" target="_blank" rel="noopener noreferrer">'.h($catalog[$r['source']][0]??'Fuente').'</a></td><td>'.h(count($matches)).'</td><td>';ps_cross_ui($cross,$p['name'],$p['municipality']);echo '</td><td>'.h($states[$state]??'Pendientes').'</td></tr>';}
  echo '</tbody></table></div>';if($editable){select_field('decision','Decisión',['reviewed'=>'Marcar revisados','discarded'=>'Descartar','pending'=>'Volver a pendientes','import'=>'Incorporar revisados sin coincidencias']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la decisión.</label>';end_form('Aplicar decisión');}
  $link='?v=public_sources&amp;professional_state='.h($filter).'&amp;professional_page=';echo '<p>'.h($count).' candidatos. ';if($page>1)echo '<a href="'.$link.($page-1).'">Anterior</a> ';if($count>$offset+50)echo '<a href="'.$link.($page+1).'">Siguiente</a>';echo '</p></section>';
 
@@ -202,7 +238,7 @@ function ps_professional_sources():void{
 }
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
- ps_professional_sources();ps_professional_candidates_ui($d);ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
+ ps_professional_sources();ps_professional_candidates_ui($d,$dir);ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
  try{$db=ps_store($dir);if(!$db){echo '<p>'.h(!class_exists('PDO')||!in_array('sqlite',PDO::getAvailableDrivers(),true)?'La extensión PDO SQLite no está disponible en PHP. Ejecute el actualizador de DualFP.':'El repositorio privado BORME no está inicializado. Ejecute el actualizador de DualFP.').'</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
  if($days===0)echo '<p>Repositorio preparado correctamente. Todavía no hay publicaciones procesadas. Autorice la investigación para comenzar.</p>';
@@ -213,7 +249,7 @@ function ps_ui(array $d,string $dir):void{
  $from=(string)($_GET['from']??'');$until=(string)($_GET['until']??'');foreach(['from','until'] as $k)if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$$k))$$k='';
  $params=[];$where=[];if($from!==''){$where[]='day>=?';$params[]=$from;}if($until!==''){$where[]='day<=?';$params[]=$until;}
  $q=$db->prepare('SELECT payload,day FROM candidates'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY day DESC,reference DESC');$q->execute($params);
- $index=imp_index($d['companies']);$rows=[];$count=0;
+ $professionalCross=ps_cross_professional($d);$index=imp_index($d['companies']);$rows=[];$count=0;
  while($entry=$q->fetch(PDO::FETCH_ASSOC)){$r=ps_candidate(json_decode($entry['payload'],true)??[]);if(!$r)continue;$ref=$r['ref'];$state=$d['public_source_reviews'][$ref]['state']??'pending';
  if($filter!=='all'&&$state!==$filter)continue;if($town!==''&&$r['town']!==$town)continue;if($search!==''&&!str_contains(location_norm($r['name']),location_norm($search)))continue;
  $matches=imp_matches($index,['name'=>$r['name'],'zone'=>$r['town'],'municipality'=>$r['town']]);if(($match==='known'&&!$matches)||($match==='new'&&$matches))continue;
@@ -223,8 +259,8 @@ function ps_ui(array $d,string $dir):void{
  input('q','Razón social',$search);input('from','Desde',$from,'date');input('until','Hasta',$until,'date');select_field('match','Coincidencias',['all'=>'Todas','new'=>'Sin coincidencia','known'=>'Posible coincidencia'],$match);echo '</div><button type="submit">Filtrar</button> <a href="?v=public_sources">Restablecer</a></form>';
  echo '<p>'.h($days).' días procesados · '.h($count).' candidatos coincidentes con los filtros. Página '.h($page).'.</p>';
  $canEdit=empty($d['courses'][$d['settings']['active']]['closed']);if($canEdit){form_start('ps_review');echo '<div class="actions"><button type="button" class="secondary" data-ps-select="all">Marcar toda la página</button><button type="button" class="secondary" data-ps-select="none">Desmarcar todas</button></div>';}
- echo '<div class="scroll"><table><thead><tr>'.($canEdit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Domicilio social</th><th>Fecha y fuente</th><th>Coincidencias</th><th>Revisión</th></tr></thead><tbody>';
- foreach($rows as [$r,$state,$matches,$day]){echo '<tr>';if($canEdit&&$state==='imported')echo '<td>—</td>';elseif($canEdit)echo '<td><input type="checkbox" name="references[]" value="'.h($r['ref']).'" aria-label="Seleccionar '.h($r['name']).'"></td>';echo '<td>'.h($r['name']).'</td><td>'.h($r['address'].' · '.$r['town']).'</td><td>'.h($day).' <a href="'.h($r['source']).'" target="_blank" rel="noopener noreferrer">'.h($r['ref']).'</a></td><td>'.h($matches).' posibles coincidencias</td><td>'.h($states[$state]??'Pendiente').'</td></tr>';}
+ echo '<div class="scroll"><table><thead><tr>'.($canEdit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Domicilio social</th><th>Fecha y fuente</th><th>Coincidencias en directorio</th><th>Coincidencias profesionales</th><th>Revisión</th></tr></thead><tbody>';
+ foreach($rows as [$r,$state,$matches,$day]){echo '<tr>';if($canEdit&&$state==='imported')echo '<td>—</td>';elseif($canEdit)echo '<td><input type="checkbox" name="references[]" value="'.h($r['ref']).'" aria-label="Seleccionar '.h($r['name']).'"></td>';echo '<td>'.h($r['name']).'</td><td>'.h($r['address'].' · '.$r['town']).'</td><td>'.h($day).' <a href="'.h($r['source']).'" target="_blank" rel="noopener noreferrer">'.h($r['ref']).'</a></td><td>'.h($matches).' posibles coincidencias</td><td>';ps_cross_ui($professionalCross,$r['name'],$r['town']);echo '</td><td>'.h($states[$state]??'Pendiente').'</td></tr>';}
  echo '</tbody></table></div>';if($canEdit){select_field('decision','Decisión para la selección',['reviewed'=>'Revisadas','discarded'=>'Descartadas','pending'=>'Volver a pendientes','import'=>'Incorporar únicamente revisadas sin coincidencias']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la decisión para los candidatos seleccionados.</label>';end_form('Guardar decisiones');}
  $link='?'.http_build_query(['v'=>'public_sources','state'=>$filter,'town'=>$town,'q'=>$search,'from'=>$from,'until'=>$until,'match'=>$match]);echo '<div class="actions">';if($page>1)echo '<a href="'.h($link.'&page='.($page-1)).'">Anterior</a> ';if($page*50<$count)echo '<a href="'.h($link.'&page='.($page+1)).'">Siguiente</a>';echo '</div>';
 
