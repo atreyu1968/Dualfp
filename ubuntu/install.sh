@@ -58,7 +58,7 @@ if [[ ! -e /etc/fpdual/config.php ]]; then
 else
   echo 'Instalación existente: se mantienen la cuenta, las credenciales y los datos.'
 fi
-for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
+for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
 if [[ ! -e /etc/apache2/sites-available/fpdual.conf ]]; then
   read -r -p 'Dominio del virtual host (sin https://): ' HOST </dev/tty
   [[ "$HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$ ]] || { echo 'Dominio inválido. Ejecute de nuevo el instalador.'; exit 1; }
@@ -87,10 +87,13 @@ install -m 0644 tools/borme_candidates.py ubuntu/borme-worker.py /usr/local/lib/
 runuser -u www-data -- python3 -c 'import os,sys; os.umask(0o077); sys.path.insert(0,"/usr/local/lib/fpdual"); import borme_candidates as b; b.open_store("/var/lib/fpdual/borme.sqlite").close()'
 php -r 'exit(extension_loaded("pdo_sqlite")?0:1);'
 install -m 0644 ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer /etc/systemd/system/
+install -o root -g root -m 0644 ubuntu/corporate-worker.php corporate_sources.php /usr/local/lib/fpdual/
+install -o root -g root -m 0644 ubuntu/fpdual-corporate.service ubuntu/fpdual-corporate.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now fpdual-worker.timer
 # The timer does no research until the administrator authorizes it in DualFP.
 systemctl enable --now fpdual-borme.timer
+systemctl enable --now fpdual-corporate.timer
 cat <<'EOF' 
 Instalación de archivos completada. No se han borrado datos existentes.
 El acceso web exige HTTPS; si no se ha configurado aún, prepare certificado o proxy de confianza (consulte README.md).

@@ -1,0 +1,17 @@
+[Unit]
+Description=DualFP corporate research queue
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+UMask=0077
+ExecStart=/usr/bin/php /usr/local/lib/fpdual/corporate-worker.php /var/lib/fpdual
+TimeoutStartSec=20min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fpdual
