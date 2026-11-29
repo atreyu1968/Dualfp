@@ -101,6 +101,52 @@ function ps_professional_action(array &$d,string $dir):string{
  $row['state']='pending';$row['created']=date(DATE_ATOM);$d['professional_candidates'][$id]=$row;
  audit($d,'Candidato profesional registrado',$d['settings']['active']);flash('Candidato registrado para revisión. No se ha modificado el directorio.');return '?v=public_sources';
 }
+function ps_professional_parse_list(string $contents,string $format):array{
+ if(strlen($contents)>262144||!preg_match('//u',$contents))throw new InvalidArgumentException('El listado debe estar codificado en UTF-8 y no superar 256 KB.');
+ $contents=preg_replace('/^\xEF\xBB\xBF/','',$contents);
+ $keys=['source','name','municipality','location_source','website'];
+ if($format==='json'){
+  $rows=json_decode($contents,true,32,JSON_THROW_ON_ERROR);
+  if(!is_array($rows)||!array_is_list($rows))throw new InvalidArgumentException('El JSON debe contener una lista de candidatos.');
+ }elseif($format==='csv'){
+  $stream=fopen('php://temp','w+');fwrite($stream,$contents);rewind($stream);$rows=[];
+  try{
+   $header=fgetcsv($stream,0,';', '"','');
+   if($header!==$keys)throw new InvalidArgumentException('Cabecera CSV incorrecta. Use las cinco columnas indicadas y punto y coma.');
+   while(($values=fgetcsv($stream,0,';', '"',''))!==false){
+    if($values===[null])continue;
+    if(count($values)!==count($keys))throw new InvalidArgumentException('Número incorrecto de columnas en el registro '.(count($rows)+1).'.');
+    $rows[]=array_combine($keys,$values);if(count($rows)>200)throw new InvalidArgumentException('Máximo 200 candidatos por listado.');
+   }
+  }finally{fclose($stream);}
+ }else throw new InvalidArgumentException('Formato no admitido.');
+ if(count($rows)<1||count($rows)>200)throw new InvalidArgumentException('Introduzca entre 1 y 200 candidatos.');
+ $result=[];
+ foreach($rows as $i=>$raw){
+  try{
+   if(!is_array($raw)||array_diff(array_keys($raw),$keys))throw new InvalidArgumentException('Columnas no admitidas.');
+   foreach($raw as $value)if(!is_string($value))throw new InvalidArgumentException('Los campos deben ser texto.');
+   $row=ps_professional_validate($raw);
+   $name=imp_norm($row['profile']['name']);if($name==='')throw new InvalidArgumentException('Nombre no válido.');
+   $id=hash('sha256',$name.'|'.$row['profile']['municipality']);
+   if(isset($result[$id]))throw new InvalidArgumentException('Candidato duplicado dentro del listado.');
+   $result[$id]=$row;
+  }catch(InvalidArgumentException $e){throw new InvalidArgumentException('Registro '.($i+1).': '.$e->getMessage());}
+ }
+ return $result;
+}
+function ps_professional_batch(array &$d,string $dir):string{
+ require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme la autorización de reutilización del listado.');
+ $file=$_FILES['professional_file']??null;
+ if(!is_array($file)||($file['error']??null)!==UPLOAD_ERR_OK||!is_uploaded_file($file['tmp_name']??'')||($file['size']??0)>262144)fail('Seleccione un archivo CSV o JSON de hasta 256 KB.');
+ $contents=file_get_contents($file['tmp_name'],false,null,0,262145);if($contents===false)fail('No se pudo leer el listado.');
+ try{$rows=ps_professional_parse_list($contents,field('format'));}catch(InvalidArgumentException|JsonException $e){fail($e->getMessage());}
+ $added=0;$skipped=0;foreach($rows as $id=>$row){
+  if(isset($d['professional_candidates'][$id])){$skipped++;continue;}
+  $row['state']='pending';$row['created']=date(DATE_ATOM);$d['professional_candidates'][$id]=$row;$added++;
+ }
+ audit($d,'Importación autorizada de candidatos profesionales: '.$added,$d['settings']['active']);flash($added.' candidatos pendientes registrados; '.$skipped.' ya existentes omitidos. No se ha modificado el directorio.');return '?v=public_sources';
+}
 function ps_professional_matches(array $idx,array $p):array{
  return array_values(array_unique(array_merge(imp_matches($idx,$p),array_keys($idx['name'][imp_norm($p['name'])]??[]))));
 }
@@ -126,6 +172,10 @@ function ps_professional_candidates_ui(array $d):void{
  $catalog=ps_professional_catalog();$options=[];foreach($catalog as $key=>$entry)$options[$key]=$entry[0];
  echo '<section class="card"><h2>Candidatos profesionales</h2><p>Registro individual de despachos empresariales. No introduzca datos privados ni registros cuyo uso no esté autorizado.</p>';
  if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_professional');select_field('source','Colegio o registro',$options);input('name','Nombre del despacho o empresa','','text',true);select_field('municipality','Municipio',array_combine(['Arona','Adeje','Guía de Isora','Santiago del Teide'],['Arona','Adeje','Guía de Isora','Santiago del Teide']));input('location_source','Enlace a la fuente oficial','','url',true);input('website','Web corporativa (opcional)','','url');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado individualmente el registro y las condiciones de reutilización.</label>';end_form('Registrar candidato');}
+ if(empty($d['courses'][$d['settings']['active']]['closed'])){
+ echo '<h3>Importar listado autorizado</h3><p>CSV UTF-8 separado por punto y coma o lista JSON. Hasta 200 registros. Campos: source;name;municipality;location_source;website. Códigos de fuente: gestores, registro, economistas, fincas, abogados.</p>';
+ form_start('ps_professional_batch',[],true);select_field('format','Formato',['csv'=>'CSV','json'=>'JSON']);echo '<label>Archivo<input type="file" name="professional_file" accept=".csv,.json" required></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> Dispongo de autorización para reutilizar este listado y he comprobado las fuentes.</label>';end_form('Importar a candidatos pendientes');
+ }
  $idx=imp_index($d['companies']);$editable=empty($d['courses'][$d['settings']['active']]['closed']);
  $states=['pending'=>'Pendientes','reviewed'=>'Revisados','discarded'=>'Descartados','imported'=>'Incorporados','all'=>'Todos'];$filter=(string)($_GET['professional_state']??'pending');if(!isset($states[$filter]))$filter='pending';
  echo '<p>';foreach($states as $key=>$label)echo '<a href="?v=public_sources&amp;professional_state='.h($key).'">'.h($label).'</a> · ';echo '</p>';
