@@ -252,3 +252,39 @@ function cs_queue_counts(array $job):array{
  foreach($job['items']??[] as $i)if(isset($out[$i['state']]))$out[$i['state']]++;
  return $out;
 }
+
+function cs_job_load(string $dir):?array{
+ $path=$dir.'/corporate-job.json';if(!is_file($path))return null;
+ if(is_link($path))throw new RuntimeException('Ruta de cola no válida.');
+ $raw=file_get_contents($path);if($raw===false)throw new RuntimeException('No se pudo leer la cola.');
+ $job=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+ if(!is_array($job)||!is_array($job['items']??null)||!is_string($job['id']??null))throw new RuntimeException('Cola no válida.');
+ return $job;
+}
+function cs_job_save(string $dir,array $job):void{
+ $tmp=tempnam($dir,'.corporate-job-');if($tmp===false)throw new RuntimeException('No se pudo preparar la cola.');
+ try{
+  $raw=json_encode($job,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+  if(!chmod($tmp,0600)||file_put_contents($tmp,$raw)!==strlen($raw)||!rename($tmp,$dir.'/corporate-job.json'))throw new RuntimeException('No se pudo guardar la cola.');
+ }finally{if(is_file($tmp))unlink($tmp);}
+}
+function cs_job_locked(string $dir,callable $work){
+ $path=$dir.'/corporate-job.lock';if(is_link($path))throw new RuntimeException('Ruta de bloqueo no válida.');
+ $lock=fopen($path,'c');if($lock===false)throw new RuntimeException('Bloqueo no disponible.');
+ try{
+  if(!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException('Hay una operación de investigación en curso.');
+  return $work();
+ }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
+function cs_job_run(string $dir,callable $investigate,int $limit=20):int{
+ return cs_job_locked($dir,function()use($dir,$investigate,$limit){
+  $job=cs_job_load($dir);
+  if(!$job||!in_array($job['state'],['queued','running'],true))return 0;
+  $done=0;
+  while($done<max(1,min(20,$limit))){
+   $n=cs_queue_step($job,$investigate,1);cs_job_save($dir,$job);$done+=$n;
+   if(!$n||$job['state']==='completed')break;
+  }
+  return $done;
+ });
+}
