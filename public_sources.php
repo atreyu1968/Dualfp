@@ -80,9 +80,22 @@ function ps_worker_ui(array $d,string $dir):void{
  if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_worker',['mode'=>$enabled?'pause':'enable']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el cambio de autorización.</label>';end_form($enabled?'Suspender investigaciones':'Autorizar investigaciones');if($enabled){if(is_file($dir.'/borme-run-request.json'))echo '<p>Solicitud de ejecución pendiente.</p>';form_start('ps_worker',['mode'=>'run']);echo '<input type="hidden" name="confirm" value="yes">';end_form('Investigar ahora');}}
  echo '</section>';
 }
+function ps_professional_sources():void{
+ $sources=[
+ ['Gestores administrativos','https://gestorestenerife.org/','Consulta individual y comprobación del despacho.'],
+ ['Registro general de gestores','https://registro.consejogestores.org/buscador','Verificación profesional individual.'],
+ ['Economistas','https://economistas-sctenerife.es/el-colegio/censo-de-colegiados-as/','Consulta individual del censo; verificar oficina y actividad.'],
+ ['Administradores de fincas · Tenerife Sur','https://caftenerife.org/info-ciudadano/tenerife-sur/','Consulta territorial de despachos en ejercicio.'],
+ ['Graduados sociales','https://www.graduadosocialtf.org/','Contacto institucional; no extraer masivamente el directorio.'],
+ ['Abogacía','https://icatf.es/colegiados/buscador/','Consulta individual; verificar despacho empresarial.']
+ ];
+ echo '<section class="card"><h2>Colegios profesionales</h2><p>Fuentes de consulta manual sin consumo de IA. Verifique las condiciones de reutilización, la actividad actual y el centro de trabajo antes de incorporar una empresa. No se descargan ni importan registros automáticamente.</p><div class="scroll"><table><thead><tr><th>Fuente oficial</th><th>Uso permitido en este módulo</th></tr></thead><tbody>';
+ foreach($sources as [$name,$url,$note])echo '<tr><td><a href="'.h($url).'" target="_blank" rel="noopener noreferrer">'.h($name).'</a></td><td>'.h($note).'</td></tr>';
+ echo '</tbody></table></div></section>';
+}
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
- ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
+ ps_professional_sources();ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
  try{$db=ps_store($dir);if(!$db){echo '<p>'.h(!class_exists('PDO')||!in_array('sqlite',PDO::getAvailableDrivers(),true)?'La extensión PDO SQLite no está disponible en PHP. Ejecute el actualizador de DualFP.':'El repositorio privado BORME no está inicializado. Ejecute el actualizador de DualFP.').'</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
  if($days===0)echo '<p>Repositorio preparado correctamente. Todavía no hay publicaciones procesadas. Autorice la investigación para comenzar.</p>';
