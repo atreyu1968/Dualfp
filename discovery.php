@@ -276,6 +276,12 @@ function ds_admin_action(array &$d,string $dir):string{
    flash('Configuración guardada. No se ha ejecutado ninguna consulta.');
   }elseif($mode==='pause'){
    $c=ds_config_read($dir);$c['enabled']=false;ds_config_save($dir,$c);flash('Prospección pausada.');
+  }elseif($mode==='research_batch'){
+   if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la investigación.');
+   $scope=field('scope');$ids=null;
+   if($scope==='selected'){$ids=$_POST['discovery_research_ids']??[];if(!is_array($ids))throw new InvalidArgumentException('Selección no válida.');}
+   elseif($scope!=='all')throw new InvalidArgumentException('Ámbito no válido.');
+   $r=ds_research_batch(ds_store($dir),$ids);flash($r['queued'].' investigaciones añadidas; '.$r['skipped'].' URLs incompatibles.');
   }elseif($mode==='accept_web_batch'){
    if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la titularidad de las webs.');
    $pairs=$_POST['discovery_pairs']??[];if(!is_array($pairs))throw new InvalidArgumentException('Selección no válida.');
@@ -322,7 +328,7 @@ function ds_admin_ui(array $d,string $dir):void{
   echo '<h3>Estado de la cola</h3>';
   $counts=$db->query('SELECT state, COUNT(*) AS n FROM search_queue GROUP BY state')->fetchAll(PDO::FETCH_ASSOC);
   foreach($counts as $row)echo '<p>'.h($row['state']).': '.h($row['n']).'</p>';
-  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_batch_web_ui($d,$db);ds_candidate_ui($d,$dir,$db);
+  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_batch_web_ui($d,$db);ds_research_batch_ui($d,$db);ds_candidate_ui($d,$dir,$db);
  }catch(Throwable $e){echo '<p>Repositorio no disponible. Compruebe PDO SQLite.</p>';}
  echo '</section>';
 }
@@ -553,7 +559,7 @@ function ds_missing_web_ui(array $d,PDO $db):void{
  $edit=empty($d['courses'][$d['settings']['active']]['closed']);
  if($edit){
   form_start('ds_admin',['mode'=>'missing_web','scope'=>'all','municipality'=>$town]);echo '<label><input type="checkbox" name="confirm" value="yes" required> Planificar todas las empresas sin web del municipio seleccionado, independientemente del filtro de estado.</label>';end_form('Planificar todas');
-  form_start('ds_admin',['mode'=>'missing_web','scope'=>'selected','municipality'=>$town]);
+  form_start('ds_admin',['mode'=>'missing_web','scope'=>'selected','municipality'=>$town]);echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';
  }
  $page=max(1,min(100000,(int)($_GET['missing_web_page']??1)));$visible=array_filter($rows,fn($p,$mid)=>$filter==='all'||$state((string)$mid)===$filter,ARRAY_FILTER_USE_BOTH);
  echo '<div class="scroll"><table><thead><tr>'.($edit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Municipio</th><th>Estado</th></tr></thead><tbody>';
@@ -602,7 +608,7 @@ function ds_batch_web_ui(array $d,PDO $db):void{
  echo '<h3>Webs investigadas pendientes de aceptación</h3><p>Seleccione únicamente webs cuya identidad empresarial haya comprobado. Una propuesta por ficha. El lote completo se valida antes de modificar las fichas.</p>';
  if(!$rows){echo '<p>No hay propuestas investigadas disponibles.</p>';return;}
  $page=max(1,min(100000,(int)($_GET['web_proposal_page']??1)));$edit=empty($d['courses'][$d['settings']['active']]['closed']);
- if($edit)form_start('ds_admin',['mode'=>'accept_web_batch']);
+ if($edit){form_start('ds_admin',['mode'=>'accept_web_batch']);echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
  echo '<div class="scroll"><table><thead><tr>'.($edit?'<th>Selección</th>':'').'<th>Empresa</th><th>Web investigada</th></tr></thead><tbody>';
  foreach(array_slice($rows,($page-1)*50,50) as $r){
   $mid=$r['company_id'];$web=$r['website'];$id=$r['candidate_id'];
@@ -611,4 +617,53 @@ function ds_batch_web_ui(array $d,PDO $db):void{
  echo '</tbody></table></div>';
  if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> He comprobado individualmente la titularidad de todas las webs seleccionadas.</label>';end_form('Aceptar webs seleccionadas');}
  if($page>1)echo '<a href="?v=public_sources&amp;web_proposal_page='.($page-1).'">Anterior</a> ';if(count($rows)>$page*50)echo '<a href="?v=public_sources&amp;web_proposal_page='.($page+1).'">Siguiente</a>';
+}
+
+function ds_research_batch(PDO $db,?array $ids=null):array{
+ ds_research_schema($db);
+ if($ids!==null){
+  if(count($ids)<1||count($ids)>50)throw new InvalidArgumentException('Seleccione entre 1 y 50 candidatos.');
+  foreach($ids as $id)if(!is_string($id)||!preg_match('/^[a-f0-9]{64}$/D',$id))throw new InvalidArgumentException('Candidato no válido.');
+ }
+ $q=$db->query("SELECT c.id,c.url,c.host,c.state FROM candidates c LEFT JOIN candidate_research r ON r.candidate_id=c.id WHERE c.state='pending' AND r.candidate_id IS NULL ORDER BY c.last_seen DESC,c.id");
+ $insert=$db->prepare('INSERT OR IGNORE INTO candidate_research(candidate_id,website) VALUES(?,?)');
+ $count=0;$skipped=0;
+ $db->beginTransaction();
+ try{
+  while($row=$q->fetch(PDO::FETCH_ASSOC)){
+   if($ids!==null&&!in_array($row['id'],$ids,true))continue;
+   try{cs_target($row['url']);if(parse_url($row['url'],PHP_URL_QUERY)!==null)throw new InvalidArgumentException('URL con parámetros.');}
+   catch(InvalidArgumentException $e){$skipped++;continue;}
+   // Investigate the exact public result, not an inferred official site.
+   $insert->execute([$row['id'],$row['url']]);$count+=$insert->rowCount();
+  }
+  $q->closeCursor();$db->commit();return ['queued'=>$count,'skipped'=>$skipped];
+ }catch(Throwable $e){$q->closeCursor();if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function ds_research_batch_ui(array $d,PDO $db):void{
+ ds_research_schema($db);
+ $states=['all'=>'Todos','unplanned'=>'Sin investigar','pending'=>'Pendientes','running'=>'En ejecución','processed'=>'Procesados','partial'=>'Parciales','failed'=>'Fallidos','interrupted'=>'Interrumpidos'];
+ $filter=$_GET['research_state']??'unplanned';if(!is_string($filter)||!isset($states[$filter]))$filter='unplanned';
+ $page=max(1,min(100000,(int)($_GET['research_page']??1)));$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ echo '<h3>Investigación masiva de candidatos</h3><p>Consulte únicamente páginas públicas cuya reutilización esté autorizada. Los resultados no acreditan por sí solos la titularidad de la web ni la ubicación de la empresa.</p>';
+ foreach($states as $key=>$label)echo '<a href="?v=public_sources&amp;research_state='.h($key).'">'.h($label).'</a> · ';
+ if($edit){
+  form_start('ds_admin',['mode'=>'research_batch','scope'=>'all']);
+  echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación de todos los candidatos pendientes sin investigación previa, independientemente del filtro.</label>';end_form('Investigar todos los pendientes');
+  form_start('ds_admin',['mode'=>'research_batch','scope'=>'selected']);
+  echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';
+ }
+ $sql="SELECT c.id,c.url,c.payload,COALESCE(r.state,'unplanned') AS research_state FROM candidates c LEFT JOIN candidate_research r ON r.candidate_id=c.id WHERE c.state='pending'";
+ if($filter!=='all')$sql.=" AND COALESCE(r.state,'unplanned')=:state";
+ $q=$db->prepare($sql.' ORDER BY c.last_seen DESC,c.id LIMIT 51 OFFSET :offset');
+ if($filter!=='all')$q->bindValue(':state',$filter);$q->bindValue(':offset',($page-1)*50,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+ echo '<div class="scroll"><table><thead><tr>'.($edit?'<th>Selección</th>':'').'<th>Candidato</th><th>Web</th><th>Estado</th></tr></thead><tbody>';
+ foreach(array_slice($rows,0,50) as $row){
+  $p=json_decode($row['payload'],true);$state=$row['research_state'];
+  echo '<tr>'.($edit?'<td><input type="checkbox" name="discovery_research_ids[]" value="'.h($row['id']).'"'.($state!=='unplanned'?' disabled':'').'></td>':'').'<td>'.h($p['title']??'').'</td><td><a href="'.h($row['url']).'" target="_blank" rel="noopener noreferrer">'.h($row['url']).'</a></td><td>'.h($states[$state]??$state).'</td></tr>';
+ }
+ echo '</tbody></table></div>';
+ if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación de las páginas seleccionadas.</label>';end_form('Investigar selección');}
+ $base='?v=public_sources&amp;research_state='.h($filter).'&amp;research_page=';
+ if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
 }
