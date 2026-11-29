@@ -43,7 +43,7 @@ function ds_candidates(array $query,array $results,string $provider):array{
   try{[$host]=cs_target($url);}catch(InvalidArgumentException $e){continue;}
   $snippet=$row['snippet']??'';if(!is_string($snippet))$snippet='';
   $key=hash('sha256',$query['id'].'|'.$url);
-  $out[$key]=['id'=>$key,'query_id'=>$query['id'],'municipality'=>$query['municipality'],'locality'=>$query['locality'],'sector'=>$query['sector'],'title'=>trim(strip_tags($title)),'url'=>$url,'host'=>$host,'snippet'=>substr(strip_tags($snippet),0,1000),'provider'=>$provider,'state'=>'pending','discovered_at'=>time()];
+  $out[$key]=['id'=>$key,'query_id'=>$query['id'],'company_id'=>$query['company_id']??null,'municipality'=>$query['municipality'],'locality'=>$query['locality'],'sector'=>$query['sector'],'title'=>trim(strip_tags($title)),'url'=>$url,'host'=>$host,'snippet'=>substr(strip_tags($snippet),0,1000),'provider'=>$provider,'state'=>'pending','discovered_at'=>time()];
  }
  return $out;
 }
@@ -124,8 +124,9 @@ function ds_store(string $dir):PDO{
  return $db;
 }
 function ds_save_candidates(PDO $db,array $candidates,int $now):int{
- $db->beginTransaction();
+ ds_origin_schema($db);$db->beginTransaction();
  try{
+  $origin=$db->prepare('INSERT OR IGNORE INTO candidate_origins VALUES(?,?,?)');
   $insert=$db->prepare('INSERT INTO candidates(id,url,host,municipality,payload,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen');
   $seen=$db->prepare('INSERT INTO sightings VALUES(?,?,?,?) ON CONFLICT(candidate_id,query_id,provider) DO UPDATE SET seen_at=excluded.seen_at');
   $count=0;
@@ -133,7 +134,7 @@ function ds_save_candidates(PDO $db,array $candidates,int $now):int{
    // A shared corporate domain may cover several branches: do not merge on host alone.
    $id=hash('sha256',$c['municipality'].'|'.$c['url']);
    $insert->execute([$id,$c['url'],$c['host'],$c['municipality'],json_encode($c,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),$now]);
-   $seen->execute([$id,$c['query_id'],$c['provider'],$now]);$count++;
+   $seen->execute([$id,$c['query_id'],$c['provider'],$now]);if(!empty($c['company_id']))$origin->execute([$id,$c['company_id'],$c['query_id']]);$count++;
   }
   $db->commit();return $count;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -275,6 +276,16 @@ function ds_admin_action(array &$d,string $dir):string{
    flash('Configuración guardada. No se ha ejecutado ninguna consulta.');
   }elseif($mode==='pause'){
    $c=ds_config_read($dir);$c['enabled']=false;ds_config_save($dir,$c);flash('Prospección pausada.');
+  }elseif($mode==='missing_web'){
+   if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la planificación.');
+   $town=field('municipality');if($town!==''&&!isset(ds_municipalities()[$town]))throw new InvalidArgumentException('Municipio no válido.');
+   $scope=field('scope');$selected=null;
+   if($scope==='selected'){
+    $selected=$_POST['discovery_company_ids']??[];
+    if(!is_array($selected)||!count($selected)||count($selected)>50)throw new InvalidArgumentException('Seleccione entre 1 y 50 fichas.');
+    foreach($selected as $id)if(!is_string($id)||!isset($d['companies'][$id]))throw new InvalidArgumentException('Empresa no válida.');
+   }elseif($scope!=='all')throw new InvalidArgumentException('Ámbito no válido.');
+   $count=ds_enqueue(ds_store($dir),ds_missing_web_queries($d,$town===''?null:$town,$selected));flash($count.' consultas nuevas añadidas a la cola.');
   }elseif($mode==='plan'){
    if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la planificación.');
    $town=field('municipality');$sector=field('sector');$queries=ds_plan($town,$sector);
@@ -307,7 +318,7 @@ function ds_admin_ui(array $d,string $dir):void{
   echo '<h3>Estado de la cola</h3>';
   $counts=$db->query('SELECT state, COUNT(*) AS n FROM search_queue GROUP BY state')->fetchAll(PDO::FETCH_ASSOC);
   foreach($counts as $row)echo '<p>'.h($row['state']).': '.h($row['n']).'</p>';
-  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_candidate_ui($d,$dir,$db);
+  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_candidate_ui($d,$dir,$db);
  }catch(Throwable $e){echo '<p>Repositorio no disponible. Compruebe PDO SQLite.</p>';}
  echo '</section>';
 }
@@ -369,6 +380,7 @@ function ds_candidate_ui(array $d,string $dir,PDO $db):void{
   $research=ds_research_get($db,$id);$prefill=ds_research_prefill($research);$matches=ds_identity_matches($r,$prefill,$d['companies']);
   echo '<details><summary>'.h($r['title']).' · '.h($r['municipality']).($linked[$id]??[]?' · Vinculado':'').'</summary><p>'.h($r['snippet']).'</p><p><a href="'.h($r['url']).'" target="_blank" rel="noopener noreferrer">'.h($r['url']).'</a></p>';
   foreach($matches as $m)echo '<p>Posible coincidencia: '.h($m['name']).($m['inactive']?' (inactiva)':'').'</p>';
+  foreach(ds_origin_companies($db,$id) as $mid)if(isset($d['companies'][$mid]))echo '<p>Consulta originada por: '.h($d['companies'][$mid]['name']).'</p>';
   foreach($linked[$id]??[] as $mid)echo '<p>Evidencia vinculada a '.h($d['companies'][$mid]['name']??$mid).'</p>';
   if($edit){
    form_start('ds_candidate',['candidate'=>$id,'decision'=>$r['state']==='discarded'?'reopen':'discard']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form($r['state']==='discarded'?'Recuperar candidato':'Descartar candidato');
@@ -483,4 +495,69 @@ function ds_research_prefill(?array $research):array{
  foreach($values as $k=>$v)if(count($v)===1)$out[$k]=array_key_first($v);
  // Search municipality is not verified geography; administrator must check it.
  return $out;
+}
+
+function ds_missing_web_queries(array $d,?string $municipality=null,?array $selected=null):array{
+ $out=[];
+ foreach($d['companies'] as $mid=>$p){
+  $mid=(string)$mid;
+  if(!company_active($d,$mid)||trim($p['website']??'')!==''||($selected!==null&&!in_array($mid,$selected,true)))continue;
+  $town=$p['municipality']??'';
+  if(!isset(ds_municipalities()[$town])||($municipality!==null&&$town!==$municipality))continue;
+  $names=array_unique(array_filter([trim($p['name']??''),trim($p['trade_name']??'')]));
+  foreach($names as $name){
+   try{$queries=ds_company_queries($name,$town);}catch(InvalidArgumentException $e){continue;}
+   foreach($queries as $query){
+    $id=hash('sha256','missing_web|'.$mid.'|'.$query);
+    $out[$id]=['id'=>$id,'company_id'=>$mid,'municipality'=>$town,'locality'=>$p['zone']??$town,'sector'=>'missing_web','query'=>$query];
+   }
+  }
+ }
+ return array_values($out);
+}
+function ds_origin_schema(PDO $db):void{
+ $db->exec('CREATE TABLE IF NOT EXISTS candidate_origins (candidate_id TEXT NOT NULL, company_id TEXT NOT NULL, query_id TEXT NOT NULL, PRIMARY KEY(candidate_id,company_id,query_id))');
+}
+function ds_origin_companies(PDO $db,string $id):array{
+ ds_origin_schema($db);
+ $q=$db->prepare('SELECT DISTINCT company_id FROM candidate_origins WHERE candidate_id=?');$q->execute([$id]);return $q->fetchAll(PDO::FETCH_COLUMN);
+}
+function ds_missing_web_ui(array $d,PDO $db):void{
+ $town=$_GET['missing_web_town']??'';if(!is_string($town)||($town!==''&&!isset(ds_municipalities()[$town])))$town='';
+ $filter=$_GET['missing_web_state']??'all';if(!is_string($filter)||!in_array($filter,['all','unplanned','pending','processed','empty','failed'],true))$filter='all';
+ $stats=[];
+ $q=$db->query('SELECT payload,state,found FROM search_queue');
+ while($r=$q->fetch(PDO::FETCH_ASSOC)){
+  $p=json_decode($r['payload'],true);$mid=$p['company_id']??null;if(!is_string($mid))continue;
+  $stats[$mid][]=$r;
+ }
+ $rows=[];
+ foreach(ds_missing_web_queries($d,$town===''?null:$town) as $p)$rows[$p['company_id']]=$d['companies'][$p['company_id']];
+ $state=function(string $mid)use($stats):string{
+  $r=$stats[$mid]??[];if(!$r)return 'unplanned';$states=array_column($r,'state');
+  if(array_intersect($states,['pending','running']))return 'pending';
+  if(array_sum(array_column($r,'found'))>0)return 'processed';
+  if(array_intersect($states,['failed','interrupted']))return 'failed';
+  return 'empty';
+ };
+ $labels=['all'=>'Todas','unplanned'=>'Sin planificar','pending'=>'Pendientes','processed'=>'Con resultados','empty'=>'Sin resultados','failed'=>'Con incidencias'];
+ echo '<h3>Empresas existentes sin página web</h3><p>'.h(count($rows)).' empresas activas con municipio identificado. Las consultas se incorporan a la cola y respetan el presupuesto diario.</p>';
+ echo '<form method="get"><input type="hidden" name="v" value="public_sources">';
+ select_field('missing_web_town','Municipio',[''=>'Todos']+array_combine(array_keys(ds_municipalities()),array_keys(ds_municipalities())),$town);
+ select_field('missing_web_state','Estado',$labels,$filter);
+ echo '<button>Filtrar</button></form>';
+ $edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ if($edit){
+  form_start('ds_admin',['mode'=>'missing_web','scope'=>'all','municipality'=>$town]);echo '<label><input type="checkbox" name="confirm" value="yes" required> Planificar todas las empresas sin web del municipio seleccionado, independientemente del filtro de estado.</label>';end_form('Planificar todas');
+  form_start('ds_admin',['mode'=>'missing_web','scope'=>'selected','municipality'=>$town]);
+ }
+ $page=max(1,min(100000,(int)($_GET['missing_web_page']??1)));$visible=array_filter($rows,fn($p,$mid)=>$filter==='all'||$state((string)$mid)===$filter,ARRAY_FILTER_USE_BOTH);
+ echo '<div class="scroll"><table><thead><tr>'.($edit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Municipio</th><th>Estado</th></tr></thead><tbody>';
+ foreach(array_slice($visible,($page-1)*50,50,true) as $mid=>$p){
+  echo '<tr>'.($edit?'<td><input type="checkbox" name="discovery_company_ids[]" value="'.h($mid).'"></td>':'').'<td>'.h($p['name']).'</td><td>'.h($p['municipality']).'</td><td>'.h($labels[$state((string)$mid)]).'</td></tr>';
+ }
+ echo '</tbody></table></div>';
+ if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmo las consultas seleccionadas.</label>';end_form('Planificar selección');}
+ $base='?v=public_sources&amp;missing_web_town='.rawurlencode($town).'&amp;missing_web_state='.rawurlencode($filter).'&amp;missing_web_page=';
+ if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($visible)>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
 }
