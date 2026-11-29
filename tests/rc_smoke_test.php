@@ -302,12 +302,14 @@ rc_check(!aw_public_mail('nombre.apellido@example.invalid')&&!aw_public_mail('in
 /* Withdrawal, reactivation and reassignment with isolated fixture. */
 $w=seed(json_decode(file_get_contents(__DIR__.'/fixture.json'),true,512,JSON_THROW_ON_ERROR));camp_init($w);
 $_SESSION=['role'=>'admin'];$wc=$w['settings']['active'];$ws='A01';$we=(string)array_key_first($w['companies']);$wg=$w['students'][$wc][$ws]['group'];
+$w['students'][$wc][$ws]['name']='Alumno ficticio FEOE';
 $w['students'][$wc][$ws]['company']=$we;$w['students'][$wc][$ws]['site']='';$w['students'][$wc][$ws]['tutor']='';
 $w['links'][$wc][$we]['confirmed']=3;
 $w['attendance'][$wc][$ws]['2026-11-02']=['company'=>$we,'day'=>'2026-11-02','status'=>'Asistencia','minutes'=>360,'reviewed'=>true];
 $w['docs']['withdraw-fixture']=['course'=>$wc,'company'=>$we,'student'=>$ws,'shared'=>true];
 $w['feoe_calendar'][$wc]['students'][$ws]['days']['2026-11-03']=['minutes'=>360,'reason'=>'Fixture'];
 $beforeNeed=bp_group_needs($w,$wc,groups(course($w,$wc)))[$wg]['students'];
+rc_check(isset(fc_plan_students($w,$wc,$wg)[$ws]),'Alumno identificado inicialmente elegible para planificar');
 $beforeRevision=ga_assign_revision($w,$wc,$wg);$beforeCount=count_assigned($w,$wc,$we);
 ga_set_status($w,$wc,$ws,'withdraw','Renuncia de prueba');
 rc_check(ga_withdrawn($w['students'][$wc][$ws])&&empty($w['students'][$wc][$ws]['company']),'Renuncia libera asignacion sin borrar ficha');
