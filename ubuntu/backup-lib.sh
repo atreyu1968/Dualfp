@@ -21,11 +21,17 @@ fpdual_restore_code() {
   [[ -d "$root" && -s "$archive" && ! -L "$archive" ]] || return 1
   # No private configuration or data roots may be selected by automatic rollback.
   tar -xzf "$archive" -C "$root" -- var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer || return 1
+  local unit
+  for unit in fpdual-borme.service fpdual-borme.timer; do
+    if tar -tzf "$archive" -- "etc/systemd/system/$unit" >/dev/null 2>&1; then
+      tar -xzf "$archive" -C "$root" -- "etc/systemd/system/$unit" || return 1
+    fi
+  done
   # Only managed files explicitly recorded as absent before installation are removed.
   local p
   for p in "$@"; do
     case "$p" in
-      var/www/fpdual/*|usr/local/lib/fpdual/revision|usr/local/lib/fpdual/backup-status.json) ;;
+      var/www/fpdual/*|usr/local/lib/fpdual/revision|usr/local/lib/fpdual/backup-status.json|usr/local/lib/fpdual/borme-worker.py|usr/local/lib/fpdual/borme_candidates.py|etc/systemd/system/fpdual-borme.service|etc/systemd/system/fpdual-borme.timer) ;;
       *) return 1;;
     esac
     [[ "$p" != *'/../'* && "$p" != */.. ]] || return 1
