@@ -276,6 +276,10 @@ function ds_admin_action(array &$d,string $dir):string{
    flash('Configuración guardada. No se ha ejecutado ninguna consulta.');
   }elseif($mode==='pause'){
    $c=ds_config_read($dir);$c['enabled']=false;ds_config_save($dir,$c);flash('Prospección pausada.');
+  }elseif($mode==='accept_web_batch'){
+   if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la titularidad de las webs.');
+   $pairs=$_POST['discovery_pairs']??[];if(!is_array($pairs))throw new InvalidArgumentException('Selección no válida.');
+   $count=ds_accept_web_batch($d,ds_store($dir),$pairs);flash($count.' webs incorporadas a fichas existentes.');
   }elseif($mode==='missing_web'){
    if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la planificación.');
    $town=field('municipality');if($town!==''&&!isset(ds_municipalities()[$town]))throw new InvalidArgumentException('Municipio no válido.');
@@ -318,7 +322,7 @@ function ds_admin_ui(array $d,string $dir):void{
   echo '<h3>Estado de la cola</h3>';
   $counts=$db->query('SELECT state, COUNT(*) AS n FROM search_queue GROUP BY state')->fetchAll(PDO::FETCH_ASSOC);
   foreach($counts as $row)echo '<p>'.h($row['state']).': '.h($row['n']).'</p>';
-  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_candidate_ui($d,$dir,$db);
+  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_batch_web_ui($d,$db);ds_candidate_ui($d,$dir,$db);
  }catch(Throwable $e){echo '<p>Repositorio no disponible. Compruebe PDO SQLite.</p>';}
  echo '</section>';
 }
@@ -560,4 +564,51 @@ function ds_missing_web_ui(array $d,PDO $db):void{
  if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmo las consultas seleccionadas.</label>';end_form('Planificar selección');}
  $base='?v=public_sources&amp;missing_web_town='.rawurlencode($town).'&amp;missing_web_state='.rawurlencode($filter).'&amp;missing_web_page=';
  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($visible)>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+}
+
+/** Only explicit, reviewed company/candidate pairs are accepted; never overwrite existing sites. */
+function ds_accept_web_batch(array &$d,PDO $db,array $pairs):int{
+ if(count($pairs)<1||count($pairs)>50)throw new InvalidArgumentException('Seleccione entre 1 y 50 propuestas.');
+ $prepared=[];$companies=[];$cid=$d['settings']['active'];
+ foreach($pairs as $pair){
+  if(!is_string($pair))throw new InvalidArgumentException('Selección no válida.');
+  $parts=explode('|',$pair,2);if(count($parts)!==2)throw new InvalidArgumentException('Selección no válida.');
+  [$id,$mid]=$parts;
+  if(isset($companies[$mid]))throw new InvalidArgumentException('Seleccione una sola web por empresa.');
+  $r=ds_candidate_get($db,$id);
+  if(!$r||$r['state']!=='pending'||!in_array($mid,ds_origin_companies($db,$id),true)||!company_active($d,$mid)||!isset($d['companies'][$mid]))throw new InvalidArgumentException('Propuesta no disponible.');
+  if(trim($d['companies'][$mid]['website']??'')!=='')throw new InvalidArgumentException('Una ficha ya dispone de web. Actualice la lista.');
+  $research=ds_research_get($db,$id);
+  if(!$research||!in_array($research['state'],['processed','partial'],true))throw new InvalidArgumentException('La web debe investigarse previamente.');
+  $web=$research['website'];[$host]=cs_target($web);
+  if(!company_web_valid($web)||preg_replace('/^www\./','',$host)!==preg_replace('/^www\./','',$r['host']))throw new InvalidArgumentException('Web no válida.');
+  $companies[$mid]=true;$prepared[]=[$id,$mid,$r,$web];
+ }
+ foreach($prepared as [$id,$mid,$r,$web]){
+  $p=&$d['companies'][$mid];$p['website']=$web;
+  ps_link_evidence($p,'discovery',$id,['name'=>$p['name'],'url'=>$r['url'],'website'=>$web,'provider'=>$r['provider'],'investigated_at'=>date(DATE_ATOM,$r['last_seen'])]);
+  $p['public_source_field_history'][]=['field'=>'website','value'=>$web,'reference'=>$id,'url'=>$r['url'],'accepted_at'=>date(DATE_ATOM)];
+  audit($d,'Aceptación masiva de web comprobada',$cid,$mid);unset($p);
+ }
+ return count($prepared);
+}
+function ds_batch_web_ui(array $d,PDO $db):void{
+ ds_origin_schema($db);ds_research_schema($db);
+ $q=$db->query("SELECT o.candidate_id,o.company_id,r.website FROM (SELECT DISTINCT candidate_id,company_id FROM candidate_origins) o JOIN candidates c ON c.id=o.candidate_id JOIN candidate_research r ON r.candidate_id=c.id WHERE c.state='pending' AND r.state IN ('processed','partial') ORDER BY o.company_id,o.candidate_id");
+ $rows=[];while($r=$q->fetch(PDO::FETCH_ASSOC)){
+  $mid=$r['company_id'];if(!company_active($d,$mid)||trim($d['companies'][$mid]['website']??'')!=='')continue;
+  $rows[]=$r;
+ }
+ echo '<h3>Webs investigadas pendientes de aceptación</h3><p>Seleccione únicamente webs cuya identidad empresarial haya comprobado. Una propuesta por ficha. El lote completo se valida antes de modificar las fichas.</p>';
+ if(!$rows){echo '<p>No hay propuestas investigadas disponibles.</p>';return;}
+ $page=max(1,min(100000,(int)($_GET['web_proposal_page']??1)));$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ if($edit)form_start('ds_admin',['mode'=>'accept_web_batch']);
+ echo '<div class="scroll"><table><thead><tr>'.($edit?'<th>Selección</th>':'').'<th>Empresa</th><th>Web investigada</th></tr></thead><tbody>';
+ foreach(array_slice($rows,($page-1)*50,50) as $r){
+  $mid=$r['company_id'];$web=$r['website'];$id=$r['candidate_id'];
+  echo '<tr>'.($edit?'<td><input type="checkbox" name="discovery_pairs[]" value="'.h($id.'|'.$mid).'"></td>':'').'<td>'.h($d['companies'][$mid]['name']).'</td><td><a href="'.h($web).'" target="_blank" rel="noopener noreferrer">'.h($web).'</a></td></tr>';
+ }
+ echo '</tbody></table></div>';
+ if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> He comprobado individualmente la titularidad de todas las webs seleccionadas.</label>';end_form('Aceptar webs seleccionadas');}
+ if($page>1)echo '<a href="?v=public_sources&amp;web_proposal_page='.($page-1).'">Anterior</a> ';if(count($rows)>$page*50)echo '<a href="?v=public_sources&amp;web_proposal_page='.($page+1).'">Siguiente</a>';
 }
