@@ -201,6 +201,7 @@ for(const root of document.querySelectorAll('[data-aq-root]')){
  root.querySelector('[data-aq-select]')?.addEventListener('click',()=>{if(!running){list().forEach(x=>selected.set(x.value,x.dataset.name));sync();}});
  root.querySelector('[data-aq-select-all]')?.addEventListener('click',()=>{if(!running){selected=new Map(all.map(x=>[x.id,x.name]));sync();}});
  root.querySelector('[data-aq-clear]')?.addEventListener('click',()=>{if(!running){selected.clear();sync();}});
+ root.addEventListener('aq-revision',e=>{const target=all.find(x=>x.id===e.detail.id);if(target)target.revision=e.detail.revision;});
  sync();stop.addEventListener('click',()=>{halt=true;stop.disabled=true;});
  const approve=root.querySelector('[data-aq-approve]'),approveConsent=root.querySelector('[data-aq-approve-confirm]'),approveResult=root.querySelector('[data-aq-approve-result]');
  approve?.addEventListener('click',async()=>{
@@ -215,7 +216,7 @@ for(const root of document.querySelectorAll('[data-aq-root]')){
    done++;applied+=(r.applied||[]).length;issues+=Object.keys(r.blocked||{}).length+(r.error?1:0);
    if(r.error||Object.keys(r.blocked||{}).length)messages.push(t.name+': '+(r.error||Object.values(r.blocked).join(' · ')));
    if(r.revision)t.revision=r.remaining?r.revision:'';
-   const row=list().find(x=>x.value===t.id)?.closest('.aq-record');if(row&&r.state)row.querySelector('[data-aq-row-status]').textContent=r.state;
+   const row=list().find(x=>x.value===t.id)?.closest('.aq-record');if(row&&r.state)row.querySelector('[data-aq-row-status]').textContent=r.state;if(row){const form=row.querySelector('form:has([name=action][value=aq_apply])');if(form){if(r.revision)form.querySelector('[name=revision]').value=r.revision;for(const k of r.applied||[]){const x=[...form.querySelectorAll('input[name="fields[]"]')].find(x=>x.value===k);if(x)x.closest('tr').remove();}if(r.remaining===0)form.hidden=true;}}
    approveResult.textContent=done+'/'+targets.length+' fichas · '+applied+' campos guardados · '+issues+' incidencias.';
   }}catch(e){messages.push('Cola detenida: '+e.message+'; no se repite automáticamente.');}
   finally{running=false;approve.disabled=false;start.disabled=false;approveConsent.checked=false;approveResult.textContent=done+'/'+targets.length+' fichas · '+applied+' campos guardados · '+issues+' incidencias. '+messages.join(' | ')+' Recargue para consultar las propuestas restantes.';}
@@ -256,7 +257,7 @@ for(const form of document.querySelectorAll('form')){
   const body=new URLSearchParams(new FormData(form));body.set('action','aq_apply_json');submit.disabled=true;
   try{const response=await fetch(location.href,{method:'POST',body,credentials:'same-origin',cache:'no-store',redirect:'error'});const r=await response.json();
    result.textContent=(r.error||((r.applied||[]).length+' campos incorporados.'))+' '+Object.entries(r.blocked||{}).map(([k,v])=>k+': '+v).join(' · ');
-   if(r.revision)form.querySelector('[name=revision]').value=r.revision;
+   if(r.revision){form.querySelector('[name=revision]').value=r.revision;form.dispatchEvent(new CustomEvent('aq-revision',{bubbles:true,detail:{id:form.querySelector('[name=e]').value,revision:r.remaining?r.revision:''}}));}
    for(const k of r.applied||[]){const x=fields().find(x=>x.value===k);if(x)x.closest('tr').remove();}
    if(r.remaining===0){submit.hidden=true;form.querySelector('[name=confirm]').disabled=true;}
    else form.querySelector('[name=confirm]').checked=false;
