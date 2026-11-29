@@ -684,10 +684,10 @@ function ds_research_batch_ui(array $d,PDO $db):void{
 }
 
 function ds_quality_weights():array{
- return ['name'=>10,'nif'=>10,'sector'=>10,'municipality'=>10,'zone'=>5,'address'=>10,'phone'=>15,'emails'=>15,'website'=>10,'sites'=>5];
+ return ['name'=>10,'nif'=>10,'sector'=>10,'municipality'=>10,'locality'=>5,'address'=>10,'phone'=>15,'emails'=>15,'website'=>10,'sites'=>5];
 }
 function ds_quality_labels():array{
- return ['name'=>'Razón social','nif'=>'NIF','sector'=>'Actividad','municipality'=>'Municipio','zone'=>'Localidad','address'=>'Dirección','phone'=>'Teléfono','emails'=>'Correo','website'=>'Web','sites'=>'Centro de trabajo'];
+ return ['name'=>'Razón social','nif'=>'NIF','sector'=>'Actividad','municipality'=>'Municipio','locality'=>'Localidad','address'=>'Dirección','phone'=>'Teléfono','emails'=>'Correo','website'=>'Web','sites'=>'Centro de trabajo'];
 }
 function ds_quality_present(array $p,string $key):bool{
  $v=$p[$key]??null;
