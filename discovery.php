@@ -328,6 +328,11 @@ function ds_candidate_action(array &$d,string $dir):string{
  if($mode==='discard'||$mode==='reopen'){
   $next=$mode==='discard'?'discarded':'pending';
   $q=$db->prepare("UPDATE candidates SET state=? WHERE id=? AND state IN ('pending','discarded')");$q->execute([$next,$id]);
+ }elseif($mode==='create'){
+  $raw=[];foreach(['name','trade_name','nif','municipality','zone','address','website','emails','phone','sector','kind'] as $k)$raw[$k]=field($k,500);
+  try{$mid=ds_create_from_review($d,$r,$raw);}catch(InvalidArgumentException|RuntimeException $e){fail($e->getMessage(),409);}
+  audit($d,'Alta revisada desde prospección activa, sin plazas FEOE asignadas',$cid,$mid);
+  flash('Empresa incorporada al directorio con evidencia de procedencia.');return '?v=public_sources';
  }elseif($mode==='link'){
   if($r['state']!=='pending')fail('Candidato no pendiente.',409);
   $mid=field('company');if(!isset($d['companies'][$mid])||!company_active($d,$mid))fail('Empresa no válida.',404);
@@ -364,6 +369,15 @@ function ds_candidate_ui(array $d,string $dir,PDO $db):void{
   foreach($linked[$id]??[] as $mid)echo '<p>Evidencia vinculada a '.h($d['companies'][$mid]['name']??$mid).'</p>';
   if($edit){
    form_start('ds_candidate',['candidate'=>$id,'decision'=>$r['state']==='discarded'?'reopen':'discard']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form($r['state']==='discarded'?'Recuperar candidato':'Descartar candidato');
+   if($r['state']==='pending'&&empty($linked[$id])){
+    echo '<details><summary>Alta de empresa verificada</summary><p>Introduzca datos comprobados en la fuente. No se asignarán plazas ni se confirmarán centros de trabajo.</p>';
+    form_start('ds_candidate',['candidate'=>$id,'decision'=>'create']);
+    input('name','Razón social comprobada','','text',true);input('trade_name','Nombre comercial');input('nif','NIF publicado (opcional)');
+    $towns=array_keys(ds_municipalities());select_field('municipality','Municipio comprobado',array_combine($towns,$towns),$r['municipality']);
+    input('zone','Localidad comprobada','','text',true);input('address','Dirección comprobada','','text',true);input('website','Web oficial verificada','','url',true);input('emails','Correo profesional','','email',true);input('phone','Teléfono profesional','','tel',true);input('sector','Actividad económica','','text',true);
+    select_field('kind','Tipo',['Empresa'=>'Empresa','Organismo'=>'Organismo','Asociación'=>'Asociación']);
+    echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado la identidad, ubicación, contacto y procedencia de los datos.</label>';end_form('Incorporar empresa');echo '</details>';
+   }
    if($r['state']==='pending'){
     $opts=[];foreach($d['companies'] as $mid=>$p)if(company_active($d,(string)$mid)&&trim($p['website']??'')==='')$opts[$mid]=$p['name'];
     if($opts){form_start('ds_candidate',['candidate'=>$id,'decision'=>'link']);select_field('company','Empresa existente sin web',$opts);input('verified_website','Web oficial verificada','','url',true);echo '<label><input type="checkbox" name="confirm" value="yes" required> He comprobado que es la web oficial de esta empresa.</label>';end_form('Vincular web');}
@@ -373,4 +387,34 @@ function ds_candidate_ui(array $d,string $dir,PDO $db):void{
  }
  $base='?v=public_sources&amp;discovery_state='.h($filter).'&amp;discovery_page=';
  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($ids)>25)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+}
+
+function ds_review_profile(array $raw,array $candidate):array{
+ foreach(['name','municipality','zone','address','website','emails','phone','sector'] as $k)if(!is_string($raw[$k]??null)||trim($raw[$k])==='')throw new InvalidArgumentException('Campo obligatorio: '.$k);
+ if(!isset(ds_municipalities()[$raw['municipality']]))throw new InvalidArgumentException('Municipio fuera del ámbito.');
+ [$host]=cs_target($raw['website']);
+ if(preg_replace('/^www\./','',$host)!==preg_replace('/^www\./','',$candidate['host']))throw new InvalidArgumentException('Dominio distinto de la evidencia.');
+ if(!company_web_valid($raw['website']))throw new InvalidArgumentException('Web no válida.');
+ if(!preg_match('/^\+?[0-9 ().-]{7,30}$/D',$raw['phone']))throw new InvalidArgumentException('Teléfono no válido.');
+ $phone=preg_replace('/[^0-9+]/','',$raw['phone']);
+ if(!preg_match('/^(?:\+34|0034)?[6789][0-9]{8}$/D',$phone))throw new InvalidArgumentException('Teléfono español no válido.');
+ $raw['phone']='+34'.substr($phone,-9);
+ $raw['location_source']=$candidate['url'];
+ $p=imp_profile($raw);
+ $p['municipality']=$raw['municipality'];
+ // An address is reviewed location evidence, not confirmation of a FEOE placement.
+ return $p;
+}
+function ds_existing_links(array $companies,string $id):array{
+ $out=[];foreach($companies as $mid=>$p)foreach($p['public_source_evidence']??[] as $e)if(($e['type']??'')==='discovery'&&($e['reference']??'')===$id){$out[]=(string)$mid;break;}
+ return $out;
+}
+function ds_create_from_review(array &$d,array $candidate,array $raw):string{
+ if($candidate['state']!=='pending'||ds_existing_links($d['companies'],$candidate['id']))throw new RuntimeException('Candidato ya vinculado o no pendiente.');
+ $p=ds_review_profile($raw,$candidate);
+ if(ds_identity_matches($candidate,$p,$d['companies'])||imp_matches(imp_index($d['companies']),$p))throw new RuntimeException('Existe una posible coincidencia. Revise las fichas antes de crear otra.');
+ $mid=uid();
+ ps_link_evidence($p,'discovery',$candidate['id'],['name'=>$p['name'],'url'=>$candidate['url'],'website'=>$p['website'],'provider'=>$candidate['provider'],'investigated_at'=>date(DATE_ATOM,$candidate['last_seen'])]);
+ $d['companies'][$mid]=$p;
+ return $mid;
 }
