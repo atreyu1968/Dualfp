@@ -2108,7 +2108,7 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  if(field('confirm')!=='yes')aq_json(['error'=>'Autorice el consumo de API'],400);
  $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];$localOnly=field('mode')==='local';$old=$d['companies'][$mid];$prior=$d['directory_quality'][$mid]??[];$snapshot=aq_snapshot($old);
  if(($prior['state']??'')==='Consultando'&&time()-($prior['started']??0)<180)aq_json(['error'=>'Existe una consulta en curso o sin confirmar. No repita la solicitud.'],409);
- if(($prior['state']??'')==='Pendiente de revisión'&&!empty($prior['patch']))aq_json(['state'=>$prior['state'],'fields'=>count($prior['patch']),'filled'=>0,'skipped'=>true,'note'=>'Revise las propuestas guardadas antes de consultar otra vez.']);
+ if(!$localOnly&&($prior['state']??'')==='Pendiente de revisión'&&!empty($prior['patch']))aq_json(['state'=>$prior['state'],'fields'=>count($prior['patch']),'filled'=>0,'skipped'=>true,'note'=>'Revise las propuestas guardadas antes de consultar otra vez.']);
  $local=aq_local_patch($old,location_catalogue());$filled=0;
  if($local){
   $new=array_replace($old,$local);$v=[];foreach(['municipality','locality','postal_code'] as $k)$v[$k]=$new[$k]??'';
@@ -2119,6 +2119,7 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
    $old=$new;$snapshot=aq_snapshot($old);audit($d,'Ubicación empresarial completada desde catálogo',$cid,$mid);save_db($dir,$d);
   }
  }
+ if($localOnly&&$filled&&($prior['state']??'')==='Pendiente de revisión'&&!empty($prior['patch'])){ $d['directory_quality'][$mid]['note']='Ubicación normalizada localmente. Compruebe las fuentes guardadas; no se ha consumido API.';save_db($dir,$d);}
  if($localOnly)aq_json(['state'=>$filled?'Datos locales completados':'Sin datos locales adicionales','fields'=>0,'filled'=>$filled,'skipped'=>true]);
  
  if(($prior['state']??'')==='Error de consulta'&&field('retry')!=='yes')aq_json(['state'=>$prior['state'],'fields'=>0,'filled'=>$filled,'skipped'=>true,'note'=>'Error previo: reintento requiere autorización expresa.']);
