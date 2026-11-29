@@ -282,9 +282,58 @@ function cs_job_run(string $dir,callable $investigate,int $limit=20):int{
   if(!$job||!in_array($job['state'],['queued','running'],true))return 0;
   $done=0;
   while($done<max(1,min(20,$limit))){
+   if(!is_file($dir.'/corporate-enabled'))break;
    $n=cs_queue_step($job,$investigate,1);cs_job_save($dir,$job);$done+=$n;
    if(!$n||$job['state']==='completed')break;
   }
   return $done;
  });
+}
+
+function cs_admin_action(array &$d,string $dir):string{
+ require_admin();$cid=$d['settings']['active'];editable($d,$cid);
+ if(field('confirm')!=='yes')fail('Confirme la decisión.');
+ $mode=field('mode');$flag=$dir.'/corporate-enabled';
+ try{
+ if($mode==='pause'){if(is_file($flag)&&!unlink($flag))throw new RuntimeException('No se pudo pausar.');}
+ elseif($mode==='resume'||$mode==='start'){
+  if($mode==='start')cs_job_locked($dir,function()use($d,$dir){
+   $old=cs_job_load($dir);
+   if($old&&in_array($old['state'],['queued','running'],true))throw new RuntimeException('Ya existe una cola pendiente.');
+   if($old)throw new RuntimeException('La cola anterior debe archivarse tras revisar sus resultados.');
+   $ids=field('scope')==='all'?array_keys($d['companies']):($_POST['company_ids']??[]);
+   if(!is_array($ids)||count($ids)>10000)throw new RuntimeException('Selección no válida.');
+   foreach($ids as $id)if(!is_string($id))throw new RuntimeException('Empresa no válida.');
+   $job=cs_queue_new($d['companies'],$ids,field('force')==='yes');
+   if(!$job['items'])throw new RuntimeException('No hay empresas con web HTTPS compatible.');
+   cs_job_save($dir,$job);
+  });
+  if(is_link($flag)||file_put_contents($flag,'authorized',LOCK_EX)===false)throw new RuntimeException('No se pudo autorizar.');chmod($flag,0600);
+ }else throw new RuntimeException('Acción no válida.');
+ }catch(RuntimeException|JsonException $e){fail($e->getMessage(),409);}
+ audit($d,'Investigación corporativa: '.$mode,$cid);flash('Configuración de investigación actualizada.');return '?v=public_sources';
+}
+function cs_admin_ui(array $d,string $dir):void{
+ require_admin();$enabled=is_file($dir.'/corporate-enabled');$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ echo '<section class="card"><h2>Centro de investigación corporativa</h2><p>Bloques de 20 empresas · Sin OpenAI · Solo páginas autorizadas. Compruebe las condiciones de reutilización antes de iniciar.</p>';
+ try{$job=cs_job_load($dir);}catch(Throwable $e){echo '<p>Cola no disponible. Revise el almacenamiento privado.</p></section>';return;}
+ echo '<p>'.($enabled?'Investigación autorizada':'Investigación pausada o no autorizada').'</p>';
+ if($job){
+  $counts=cs_queue_counts($job);$total=array_sum($counts);echo '<p>'.h($total-$counts['pending']).' / '.h($total).' procesadas · '.h($counts['pending']).' pendientes · '.h($counts['processed']).' completas · '.h($counts['partial']).' parciales · '.h($counts['failed']).' fallidas</p><progress max="'.max(1,$total).'" value="'.($total-$counts['pending']).'"></progress>';
+  if($edit&&$job['state']!=='completed'){form_start('cs_admin',['mode'=>$enabled?'pause':'resume']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form($enabled?'Pausar':'Reanudar');}
+  $filter=$_GET['corporate_state']??'all';if(!is_string($filter)||!in_array($filter,['all','pending','processed','partial','failed'],true))$filter='all';
+  echo '<p>';foreach(['all'=>'Todas','pending'=>'Pendientes','processed'=>'Procesadas','partial'=>'Parciales','failed'=>'Fallidas'] as $k=>$label)echo '<a href="?v=public_sources&amp;corporate_state='.h($k).'">'.h($label).'</a> · ';echo '</p>';
+  echo '<div class="scroll"><table><thead><tr><th>Empresa</th><th>Estado</th><th>Páginas</th></tr></thead><tbody>';
+  $page=max(1,(int)($_GET['corporate_page']??1));$offset=($page-1)*50;$n=0;
+  foreach($job['items'] as $id=>$item){if($filter!=='all'&&$item['state']!==$filter)continue;if($n++<$offset||$n>$offset+50)continue;echo '<tr><td>'.h($d['companies'][$id]['name']??$id).'</td><td>'.h($item['state']).'</td><td>'.h(count($item['result']['result']['pages']??[])).'</td></tr>';}
+  echo '</tbody></table></div>'; $base='?v=public_sources&amp;corporate_state='.h($filter).'&amp;corporate_page=';if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if($n>$offset+50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+ }elseif($edit){
+  $eligible=cs_queue_new($d['companies'],array_keys($d['companies']))['items'];
+  echo '<p>'.h(count($eligible)).' empresas compatibles. Las fichas sin web HTTPS quedan fuera de esta cola.</p>';
+  form_start('cs_admin',['mode'=>'start']);select_field('scope','Selección',['all'=>'Todas las empresas compatibles','selected'=>'Solo las seleccionadas']);
+  echo '<details><summary>Seleccionar empresas individualmente</summary>';
+  foreach($eligible as $id=>$item)echo '<label><input type="checkbox" name="company_ids[]" value="'.h($id).'"> '.h($d['companies'][$id]['name']??$id).'</label>';
+  echo '</details><label><input type="checkbox" name="force" value="yes"> Reinvestigar aunque exista caché vigente</label><label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación y he comprobado las condiciones de reutilización.</label>';end_form('Iniciar investigación');
+ }
+ echo '</section>';
 }
