@@ -287,3 +287,11 @@ for(const root of document.querySelectorAll('[data-tp-root]')){
  });
 }
 for(const button of document.querySelectorAll('[data-tp-select]'))button.addEventListener('click',()=>{const fields=[...button.closest('form').querySelectorAll('input[name="selected[]"]')],all=fields.every(x=>x.checked);fields.forEach(x=>x.checked=!all);});
+
+/* Public source candidate page selection: never selects hidden or imported rows. */
+for(const button of document.querySelectorAll('[data-ps-select]')){
+ button.addEventListener('click',()=>{
+  const form=button.closest('form');if(!form)return;
+  for(const item of form.querySelectorAll('input[name="references[]"]:not(:disabled)'))item.checked=button.dataset.psSelect==='all';
+ });
+}
