@@ -1,0 +1,21 @@
+name: BORME prospecting regression
+on:
+  push:
+    branches: [feature/borme-prospecting]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/borme*'
+      - 'tests/test_borme*'
+      - '.github/workflows/borme-check.yml'
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Python code
+        run: python3 -m py_compile tools/borme_candidates.py tools/borme_review_csv.py
+      - name: Run offline BORME regressions
+        run: python3 -m unittest discover -s tests -p 'test_borme*.py' -v
