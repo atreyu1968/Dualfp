@@ -101,13 +101,41 @@ function ps_professional_action(array &$d,string $dir):string{
  $row['state']='pending';$row['created']=date(DATE_ATOM);$d['professional_candidates'][$id]=$row;
  audit($d,'Candidato profesional registrado',$d['settings']['active']);flash('Candidato registrado para revisión. No se ha modificado el directorio.');return '?v=public_sources';
 }
+function ps_professional_matches(array $idx,array $p):array{
+ return array_values(array_unique(array_merge(imp_matches($idx,$p),array_keys($idx['name'][imp_norm($p['name'])]??[]))));
+}
+function ps_professional_review(array &$d,string $dir):string{
+ require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme la decisión.');
+ $ids=$_POST['professional_ids']??[];if(!is_array($ids)||count($ids)<1||count($ids)>50)fail('Seleccione entre 1 y 50 candidatos.');
+ foreach($ids as $id)if(!is_string($id)||!preg_match('/^[a-f0-9]{64}$/D',$id)||!isset($d['professional_candidates'][$id]))fail('Candidato no válido.');
+ $decision=field('decision');if(!in_array($decision,['reviewed','discarded','pending','import'],true))fail('Decisión no válida.');
+ $idx=imp_index($d['companies']);$changed=0;$skipped=0;
+ foreach(array_unique($ids) as $id){
+  $r=&$d['professional_candidates'][$id];if(($r['state']??'pending')==='imported'){$skipped++;unset($r);continue;}
+  if($decision==='import'){
+   if(($r['state']??'pending')!=='reviewed'||ps_professional_matches($idx,$r['profile'])){$skipped++;unset($r);continue;}
+   $p=$r['profile'];$p['professional_source']=$r['source'];$p['professional_candidate']=$id;$company=uid();
+   $d['companies'][$company]=$p;imp_index_add($idx,$company,$p);$r['company']=$company;$r['state']='imported';
+   audit($d,'Alta desde fuente profesional sin centro de trabajo confirmado',$d['settings']['active'],$company);
+  }else{$r['state']=$decision;}
+  $r['reviewed_at']=date(DATE_ATOM);$changed++;unset($r);
+ }
+ audit($d,'Revisión profesional: '.$decision,$d['settings']['active']);flash($changed.' candidatos procesados; '.$skipped.' omitidos por coincidencia o estado.');return '?v=public_sources';
+}
 function ps_professional_candidates_ui(array $d):void{
  $catalog=ps_professional_catalog();$options=[];foreach($catalog as $key=>$entry)$options[$key]=$entry[0];
  echo '<section class="card"><h2>Candidatos profesionales</h2><p>Registro individual de despachos empresariales. No introduzca datos privados ni registros cuyo uso no esté autorizado.</p>';
  if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_professional');select_field('source','Colegio o registro',$options);input('name','Nombre del despacho o empresa','','text',true);select_field('municipality','Municipio',array_combine(['Arona','Adeje','Guía de Isora','Santiago del Teide'],['Arona','Adeje','Guía de Isora','Santiago del Teide']));input('location_source','Enlace a la fuente oficial','','url',true);input('website','Web corporativa (opcional)','','url');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado individualmente el registro y las condiciones de reutilización.</label>';end_form('Registrar candidato');}
- $idx=imp_index($d['companies']);echo '<div class="scroll"><table><thead><tr><th>Despacho</th><th>Municipio</th><th>Fuente</th><th>Coincidencias</th><th>Estado</th></tr></thead><tbody>';
- foreach(array_reverse($d['professional_candidates']??[],true) as $r){$p=$r['profile'];$matches=array_unique(array_merge(imp_matches($idx,$p),array_keys($idx['name'][imp_norm($p['name'])]??[])));echo '<tr><td>'.h($p['name']).'</td><td>'.h($p['municipality']).'</td><td><a href="'.h($r['source_url']).'" target="_blank" rel="noopener noreferrer">'.h($catalog[$r['source']][0]??'Fuente').'</a></td><td>'.h(count($matches)).'</td><td>Pendiente de revisión</td></tr>';}
- echo '</tbody></table></div></section>';
+ $idx=imp_index($d['companies']);$editable=empty($d['courses'][$d['settings']['active']]['closed']);
+ $states=['pending'=>'Pendientes','reviewed'=>'Revisados','discarded'=>'Descartados','imported'=>'Incorporados','all'=>'Todos'];$filter=(string)($_GET['professional_state']??'pending');if(!isset($states[$filter]))$filter='pending';
+ echo '<p>';foreach($states as $key=>$label)echo '<a href="?v=public_sources&amp;professional_state='.h($key).'">'.h($label).'</a> · ';echo '</p>';
+ if($editable){form_start('ps_professional_review');echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
+ echo '<div class="scroll"><table><thead><tr>'.($editable?'<th>Selección</th>':'').'<th>Despacho</th><th>Municipio</th><th>Fuente</th><th>Coincidencias</th><th>Estado</th></tr></thead><tbody>';
+ $page=max(1,(int)($_GET['professional_page']??1));$offset=($page-1)*50;$count=0;
+ foreach(array_reverse($d['professional_candidates']??[],true) as $id=>$r){$state=$r['state']??'pending';if($filter!=='all'&&$state!==$filter)continue;if($count++<$offset||$count>$offset+50)continue;$p=$r['profile'];$matches=ps_professional_matches($idx,$p);echo '<tr>';if($editable)echo $state==='imported'?'<td>—</td>':'<td><input type="checkbox" name="professional_ids[]" value="'.h($id).'"></td>';echo '<td>'.h($p['name']).'</td><td>'.h($p['municipality']).'</td><td><a href="'.h($r['source_url']).'" target="_blank" rel="noopener noreferrer">'.h($catalog[$r['source']][0]??'Fuente').'</a></td><td>'.h(count($matches)).'</td><td>'.h($states[$state]??'Pendientes').'</td></tr>';}
+ echo '</tbody></table></div>';if($editable){select_field('decision','Decisión',['reviewed'=>'Marcar revisados','discarded'=>'Descartar','pending'=>'Volver a pendientes','import'=>'Incorporar revisados sin coincidencias']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la decisión.</label>';end_form('Aplicar decisión');}
+ $link='?v=public_sources&amp;professional_state='.h($filter).'&amp;professional_page=';echo '<p>'.h($count).' candidatos. ';if($page>1)echo '<a href="'.$link.($page-1).'">Anterior</a> ';if($count>$offset+50)echo '<a href="'.$link.($page+1).'">Siguiente</a>';echo '</p></section>';
+
 }
 function ps_professional_sources():void{
  $sources=[
