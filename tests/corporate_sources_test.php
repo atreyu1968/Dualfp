@@ -82,3 +82,24 @@ $policy=cs_policy($base,fn($url)=>$robots);
 cs_assert($policy($base)&&!$policy('https://other.example/'),'policy limited to original host');
 $unavailable=cs_policy($base,fn($url)=>throw new RuntimeException('fixture'));
 cs_assert(!$unavailable($base),'unavailable robots fails closed');
+
+$companies=[];
+for($i=0;$i<45;$i++)$companies['co'.$i]=['website'=>'https://example.com/'];
+$companies['archived']=['website'=>$base,'directory_state'=>'archive'];
+$companies['missing']=['website'=>''];
+$companies['invalid']=['website'=>'http://example.com/'];
+$job=cs_queue_new($companies,array_keys($companies));
+cs_assert(count($job['items'])===45,'queue excludes inactive and incompatible companies');
+$investigate=fn($id,$url,$force)=>['result'=>['pages'=>[$url=>['emails'=>[]]],'errors'=>[]]];
+cs_assert(cs_queue_step($job,$investigate,100)===20,'queue hard limit of twenty');
+cs_assert(cs_queue_counts($job)['pending']===25,'queue preserves pending companies');
+cs_assert(cs_queue_step($job,$investigate)===20,'second block processes twenty');
+cs_assert(cs_queue_step($job,$investigate)===5&&$job['state']==='completed','final block completes queue');
+cs_assert(cs_queue_step($job,$investigate)===0,'completed queue does not repeat');
+$job=cs_queue_new($companies,['co0','co1','co2'],true);
+cs_queue_step($job,function($id,$url,$force){
+ if(!$force)throw new LogicException('Force lost');
+ if($id==='co0')throw new RuntimeException('fixture failure');
+ return ['result'=>['pages'=>[$url=>[]],'errors'=>$id==='co1'?['other'=>'denied']:[]]];
+});
+cs_assert(cs_queue_counts($job)===['pending'=>0,'processed'=>1,'partial'=>1,'failed'=>1],'independent item outcomes and forced flag');
