@@ -66,3 +66,49 @@ function ds_search_step(array &$job,callable $search,string $provider,int $daily
  }
  unset($query);return $done;
 }
+
+function ds_brave_rows(array $response):array{
+ $rows=$response['web']['results']??[];
+ if(!is_array($rows))throw new RuntimeException('Respuesta de búsqueda no válida.');
+ $out=[];foreach(array_slice($rows,0,20) as $r){
+  if(!is_array($r))continue;
+  $out[]=['url'=>$r['url']??null,'title'=>$r['title']??null,'snippet'=>$r['description']??''];
+ }
+ return $out;
+}
+function ds_brave_search(string $query,string $token):array{
+ if(!preg_match('/^[A-Za-z0-9._-]{10,512}$/D',$token)||trim($query)===''||strlen($query)>600)throw new InvalidArgumentException('Configuración de búsqueda no válida.');
+ $url='https://api.search.brave.com/res/v1/web/search?'.http_build_query(['q'=>$query,'country'=>'ES','search_lang'=>'es','count'=>20,'safesearch'=>'moderate'],'','&',PHP_QUERY_RFC3986);
+ $ch=curl_init($url);$body='';
+ try{
+ curl_setopt_array($ch,[CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>20,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_HTTPHEADER=>['Accept: application/json','X-Subscription-Token: '.$token],CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>1048576)return 0;$body.=$chunk;return strlen($chunk);}]);
+ if(curl_exec($ch)===false)throw new RuntimeException('Proveedor no disponible.');
+ $status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
+ if($status!==200)throw new RuntimeException('Proveedor HTTP '.$status);
+ return ds_brave_rows(json_decode($body,true,32,JSON_THROW_ON_ERROR));
+ }finally{curl_close($ch);}
+}
+/** Reserve a request globally before sending it; crashes and failures consume quota. */
+function ds_reserve(string $dir,int $limit,int $now):bool{
+ $limit=max(0,min(100,$limit));if(!$limit)return false;
+ $day=(new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone('Atlantic/Canary'))->format('Y-m-d');
+ $path=$dir.'/discovery-budget.json';$lockPath=$dir.'/discovery-budget.lock';
+ if(is_link($path)||is_link($lockPath))throw new RuntimeException('Ruta privada no válida.');
+ $lock=fopen($lockPath,'c');if($lock===false)throw new RuntimeException('No se pudo bloquear presupuesto.');
+ try{
+  if(!flock($lock,LOCK_EX))throw new RuntimeException('No se pudo bloquear presupuesto.');
+  $row=['day'=>$day,'attempts'=>0];
+  if(is_file($path)){
+   $row=json_decode(file_get_contents($path),true,16,JSON_THROW_ON_ERROR);
+   if(!is_array($row)||!is_string($row['day']??null)||!is_int($row['attempts']??null)||$row['attempts']<0)throw new RuntimeException('Presupuesto dañado.');
+   if($row['day']>$day)throw new RuntimeException('Reloj anterior al presupuesto registrado.');
+   if($row['day']!==$day)$row=['day'=>$day,'attempts'=>0];
+  }
+  if($row['attempts']>=$limit)return false;
+  $row['attempts']++;$raw=json_encode($row,JSON_THROW_ON_ERROR);
+  $tmp=tempnam($dir,'.discovery-budget-');if($tmp===false)throw new RuntimeException('No se pudo preparar presupuesto.');
+  try{if(!chmod($tmp,0600)||file_put_contents($tmp,$raw)!==strlen($raw)||!rename($tmp,$path))throw new RuntimeException('No se pudo reservar presupuesto.');}
+  finally{if(is_file($tmp))unlink($tmp);}
+  return true;
+ }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
