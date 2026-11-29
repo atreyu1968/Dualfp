@@ -297,6 +297,12 @@ function ds_admin_action(array &$d,string $dir):string{
    if($scope==='selected'){$ids=$_POST['discovery_research_ids']??[];if(!is_array($ids))throw new InvalidArgumentException('Selección no válida.');}
    elseif($scope!=='all')throw new InvalidArgumentException('Ámbito no válido.');
    $r=ds_research_batch(ds_store($dir),$ids);flash($r['queued'].' investigaciones añadidas; '.$r['skipped'].' URLs incompatibles.');
+  }elseif($mode==='create_batch'){
+   if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la identidad y los datos de cada empresa.');
+   $ids=$_POST['discovery_create_ids']??[];if(!is_array($ids))throw new InvalidArgumentException('Selección no válida.');
+   $created=ds_create_batch($d,ds_store($dir),$ids,$_POST['review']??[]);
+   foreach($created as $mid)audit($d,'Alta masiva revisada desde prospección activa',$cid,$mid);
+   flash(count($created).' empresas incorporadas sin asignar plazas.');
   }elseif($mode==='accept_web_batch'){
    if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la titularidad de las webs.');
    $pairs=$_POST['discovery_pairs']??[];if(!is_array($pairs))throw new InvalidArgumentException('Selección no válida.');
@@ -789,4 +795,22 @@ function ds_quality_ui(array $d):void{
  $base='?v=public_sources&amp;quality_town='.rawurlencode($town).'&amp;quality_priority='.rawurlencode($priority).'&amp;quality_missing='.rawurlencode($missing).'&amp;quality_page=';
  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
  echo '</section>';
+}
+
+/** Validate the entire batch on a working copy; a conflict leaves the directory unchanged. */
+function ds_create_batch(array &$d,PDO $db,array $ids,array $reviews):array{
+ if(!$ids||count($ids)>25||count(array_unique($ids,SORT_REGULAR))!==count($ids))throw new InvalidArgumentException('Seleccione entre 1 y 25 candidatos distintos.');
+ $working=$d;$created=[];
+ foreach($ids as $id){
+  if(!is_string($id)||!preg_match('/^[a-f0-9]{64}$/D',$id))throw new InvalidArgumentException('Candidato no válido.');
+  $r=ds_candidate_get($db,$id);$research=ds_research_get($db,$id);
+  if(!$r||!$research||!in_array($research['state'],['processed','partial'],true)||ds_origin_companies($db,$id))throw new RuntimeException('Candidato no disponible para alta masiva.');
+  $raw=$reviews[$id]??null;
+  if(!is_array($raw)||($raw['checked']??'')!=='yes')throw new InvalidArgumentException('Revise individualmente cada identidad.');
+  $profile=[];foreach(['name','trade_name','nif','municipality','zone','address','website','emails','phone','sector','kind'] as $key){
+   $v=$raw[$key]??'';if(!is_string($v)||strlen($v)>500)throw new InvalidArgumentException('Campo no válido.');$profile[$key]=trim($v);
+  }
+  $created[]=ds_create_from_review($working,$r,$profile);
+ }
+ $d['companies']=$working['companies'];return $created;
 }
