@@ -7,14 +7,29 @@ function ds_municipalities():array{
  'Guía de Isora'=>['Guía de Isora','Playa San Juan','Alcalá','Chío'],
  'Santiago del Teide'=>['Santiago del Teide','Puerto de Santiago','Los Gigantes','Tamaimo']];
 }
+function ds_sector_catalog():array{
+ // Preserve previous sector keys and query strings so existing planned jobs remain idempotent.
+ return [
+ 'advisory'=>['Asesorías fiscales, contables y laborales',['asesoría fiscal contable laboral','gestoría administrativa','despacho de economistas','asesoría fiscal','asesoría contable','asesoría laboral','asesoría tributaria','asesoría de empresas','despacho de graduados sociales']],
+ 'employment'=>['Empleo y recursos humanos',['empresa de trabajo temporal','agencia de colocación','ETT','selección de personal','consultoría recursos humanos']],
+ 'property'=>['Inmobiliario y administración de fincas',['administrador de fincas','inmobiliaria','notaría','gestión de comunidades','administración de propiedades']],
+ 'hospitality'=>['Hostelería y alojamientos',['hotel','apartahotel','cadena hotelera','gestión hotelera','complejo turístico']],
+ 'commerce'=>['Comercio y distribución',['distribuidor mayorista','empresa de suministros','supermercado','distribución comercial','almacén mayorista']],
+ 'logistics'=>['Transporte y logística',['transporte de mercancías','operador logístico','almacén logístico','empresa de mensajería','distribución de mercancías']],
+ 'automotive'=>['Automoción y alquiler de vehículos',['taller mecánico','concesionario de vehículos','alquiler de coches','recambios automoción']],
+ 'management'=>['Gestorías especializadas',['gestoría de vehículos','gestoría mercantil','gestoría administrativa colegiada']],
+ 'legal'=>['Servicios jurídicos y registrales',['despacho de abogados','registro de la propiedad','registro mercantil']],
+ 'insurance'=>['Seguros',['correduría de seguros','agencia de seguros','oficina aseguradora']],
+ 'health'=>['Sanidad privada',['clínica privada','centro médico privado','clínica dental','laboratorio de análisis clínicos']],
+ 'public'=>['Organismos y empresas públicas',['ayuntamiento','organismo autónomo municipal','empresa pública municipal']],
+ 'agriculture'=>['Sector agrario y cooperativas',['cooperativa agrícola','empaquetadora de plátanos','comercializadora agrícola','empresa agrícola']]
+ ];
+}
 function ds_sectors():array{
- return ['advisory'=>['asesoría fiscal contable laboral','gestoría administrativa','despacho de economistas'],
- 'employment'=>['empresa de trabajo temporal','agencia de colocación'],
- 'property'=>['administrador de fincas','inmobiliaria','notaría'],
- 'hospitality'=>['hotel','apartahotel','cadena hotelera'],
- 'commerce'=>['distribuidor mayorista','empresa de suministros'],
- 'logistics'=>['transporte de mercancías','operador logístico'],
- 'automotive'=>['taller mecánico','concesionario de vehículos']];
+ $out=[];foreach(ds_sector_catalog() as $key=>$entry)$out[$key]=$entry[1];return $out;
+}
+function ds_sector_options():array{
+ $out=[];foreach(ds_sector_catalog() as $key=>$entry)$out[$key]=$entry[0];return $out;
 }
 function ds_plan(string $municipality,string $sector):array{
  $places=ds_municipalities();$sectors=ds_sectors();
@@ -320,7 +335,7 @@ function ds_admin_ui(array $d,string $dir):void{
   if($c['enabled']){form_start('ds_admin',['mode'=>'pause']);end_form('Pausar búsquedas');}
   form_start('ds_admin',['mode'=>'plan']);
   $towns=array_keys(ds_municipalities());select_field('municipality','Municipio',array_combine($towns,$towns));
-  select_field('sector','Sector',['advisory'=>'Asesorías','employment'=>'Empleo','property'=>'Inmobiliario y jurídico','hospitality'=>'Hostelería','commerce'=>'Comercio','logistics'=>'Logística','automotive'=>'Automoción']);
+  select_field('sector','Sector',ds_sector_options());
   echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Añadir las consultas a la cola. Si el servicio está autorizado, se ejecutarán automáticamente.</label>';end_form('Planificar búsquedas');
  }
  try{
