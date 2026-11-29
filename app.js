@@ -293,6 +293,6 @@ for(const button of document.querySelectorAll('[data-tp-select]'))button.addEven
 for(const button of document.querySelectorAll('[data-ps-select]')){
  button.addEventListener('click',()=>{
   const form=button.closest('form');if(!form)return;
-  for(const item of form.querySelectorAll('input[name="references[]"]:not(:disabled), input[name="professional_ids[]"]:not(:disabled), input[name="result_ids[]"]:not(:disabled), input[name="discovery_company_ids[]"]:not(:disabled), input[name="discovery_research_ids[]"]:not(:disabled), input[name="discovery_pairs[]"]:not(:disabled)'))item.checked=button.dataset.psSelect==='all';
+  for(const item of form.querySelectorAll('input[name="references[]"]:not(:disabled), input[name="professional_ids[]"]:not(:disabled), input[name="result_ids[]"]:not(:disabled), input[name="discovery_company_ids[]"]:not(:disabled), input[name="discovery_research_ids[]"]:not(:disabled), input[name="discovery_pairs[]"]:not(:disabled), input[name="discovery_create_ids[]"]:not(:disabled)'))item.checked=button.dataset.psSelect==='all';
  });
 }
