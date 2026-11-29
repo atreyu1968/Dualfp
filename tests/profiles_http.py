@@ -296,7 +296,7 @@ with tempfile.TemporaryDirectory() as td:
    # Mandatory completion for newly invited company (no actual email).
    d=db();newid='ONBOARD';d['companies'][newid]={'name':'Empresa nueva ficticia','kind':'Empresa','zone':'','sites':{},'tutors':{}}
    import secrets
-   token=secrets.token_hex(32);d['invites'][hashlib.sha256(token.encode()).hexdigest()]={'email':'onboard@example.invalid','company':newid,'role':'company','expires':int(time.time())+3600}
+   token=secrets.token_hex(32);d['invites']=d['invites'] if isinstance(d['invites'],dict) else {};d['invites'][hashlib.sha256(token.encode()).hexdigest()]={'email':'onboard@example.invalid','company':newid,'role':'company','expires':int(time.time())+3600}
    (data/'data.json').write_text(json.dumps(d))
    newco=requests.Session()
    post(newco,'activate',token=token,password=pw,repeat=pw)
