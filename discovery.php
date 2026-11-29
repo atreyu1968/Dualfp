@@ -238,3 +238,76 @@ function ds_worker_run(string $dir,PDO $db,callable $search,callable $authorizat
   return $done;
  }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
+
+function ds_config_read(string $dir):array{
+ $default=['provider'=>'brave','enabled'=>false,'reuse_confirmed'=>false,'daily_limit'=>0,'token'=>''];
+ $path=$dir.'/discovery-config.json';
+ if(is_link($path))throw new RuntimeException('Ruta de configuración no válida.');
+ if(!is_file($path))return $default;
+ if(filesize($path)>8192||(fileperms($path)&0077)!==0)throw new RuntimeException('Configuración privada no válida.');
+ $raw=file_get_contents($path);if($raw===false)throw new RuntimeException('No se pudo leer configuración.');
+ $c=json_decode($raw,true,16,JSON_THROW_ON_ERROR);
+ if(!is_array($c)||($c['provider']??null)!=='brave'||!is_bool($c['enabled']??null)||!is_bool($c['reuse_confirmed']??null)||!is_int($c['daily_limit']??null)||$c['daily_limit']<0||$c['daily_limit']>100||!is_string($c['token']??null))throw new RuntimeException('Configuración dañada.');
+ return $c;
+}
+function ds_config_save(string $dir,array $c):void{
+ $path=$dir.'/discovery-config.json';if(is_link($path))throw new RuntimeException('Ruta de configuración no válida.');
+ $tmp=tempnam($dir,'.discovery-config-');if($tmp===false)throw new RuntimeException('Configuración no disponible.');
+ try{
+  $raw=json_encode($c,JSON_THROW_ON_ERROR);
+  if(!chmod($tmp,0600)||file_put_contents($tmp,$raw)!==strlen($raw)||!rename($tmp,$path))throw new RuntimeException('No se pudo guardar configuración.');
+ }finally{if(is_file($tmp))unlink($tmp);}
+}
+function ds_admin_action(array &$d,string $dir):string{
+ require_admin();$cid=$d['settings']['active'];editable($d,$cid);
+ $mode=field('mode');
+ try{
+  if($mode==='config'){
+   $c=ds_config_read($dir);
+   $limit=field('daily_limit');if(!preg_match('/^(?:[0-9]|[1-9][0-9]|100)$/D',$limit))throw new InvalidArgumentException('Límite entre 0 y 100.');
+   $token=field('api_token',512);
+   if($token!==''&&!preg_match('/^[A-Za-z0-9._-]{10,512}$/D',$token))throw new InvalidArgumentException('Formato de clave no válido.');
+   if(field('remove_token')==='yes')$c['token']='';elseif($token!=='')$c['token']=$token;
+   $c['daily_limit']=(int)$limit;$c['reuse_confirmed']=field('reuse')==='yes';
+   $c['enabled']=field('enabled')==='yes'&&$c['daily_limit']>0;
+   if($c['enabled']&&(!$c['reuse_confirmed']||$c['token']===''))throw new InvalidArgumentException('Se requiere clave y autorización expresa de uso y coste.');
+   ds_config_save($dir,$c);
+   flash('Configuración guardada. No se ha ejecutado ninguna consulta.');
+  }elseif($mode==='pause'){
+   $c=ds_config_read($dir);$c['enabled']=false;ds_config_save($dir,$c);flash('Prospección pausada.');
+  }elseif($mode==='plan'){
+   if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la planificación.');
+   $town=field('municipality');$sector=field('sector');$queries=ds_plan($town,$sector);
+   $count=ds_enqueue(ds_store($dir),$queries);flash($count.' consultas nuevas añadidas. No se han repetido las existentes.');
+  }else throw new InvalidArgumentException('Operación no válida.');
+ }catch(Throwable $e){fail('No se pudo completar la operación de prospección. Compruebe los datos y la configuración privada.',409);}
+ audit($d,'Prospección activa: '.$mode,$cid);return '?v=public_sources';
+}
+function ds_admin_ui(array $d,string $dir):void{
+ require_admin();$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ echo '<section class="card"><h2>Prospección activa de nuevas empresas</h2><p>Brave Search API · Servicio externo opcional. Las consultas pueden generar costes. El límite cuenta intentos, no euros.</p>';
+ try{$c=ds_config_read($dir);}catch(Throwable $e){echo '<p>Configuración privada no disponible.</p></section>';return;}
+ echo '<p>'.($c['enabled']?'Búsquedas autorizadas':'Búsquedas desactivadas').' · Límite diario: '.h($c['daily_limit']).' · Clave '.($c['token']!==''?'configurada':'no configurada').'</p>';
+ if($edit){
+  form_start('ds_admin',['mode'=>'config']);
+  echo '<label>Clave API (dejar vacía para conservar)<input type="password" name="api_token" autocomplete="new-password" maxlength="512"></label>';
+  echo '<label>Límite diario de consultas<input type="number" name="daily_limit" min="0" max="100" required value="'.h($c['daily_limit']).'"></label>';
+  echo '<label class="check"><input type="checkbox" name="remove_token" value="yes"> Eliminar clave guardada</label>';
+  echo '<label class="check"><input type="checkbox" name="reuse" value="yes"'.($c['reuse_confirmed']?' checked':'').'> Confirmo que el plan permite almacenar y reutilizar resultados y acepto sus costes.</label>';
+  echo '<label class="check"><input type="checkbox" name="enabled" value="yes"'.($c['enabled']?' checked':'').'> Autorizar búsquedas automáticas</label>';
+  end_form('Guardar configuración');
+  if($c['enabled']){form_start('ds_admin',['mode'=>'pause']);end_form('Pausar búsquedas');}
+  form_start('ds_admin',['mode'=>'plan']);
+  $towns=array_keys(ds_municipalities());select_field('municipality','Municipio',array_combine($towns,$towns));
+  select_field('sector','Sector',['advisory'=>'Asesorías','employment'=>'Empleo','property'=>'Inmobiliario y jurídico','hospitality'=>'Hostelería','commerce'=>'Comercio','logistics'=>'Logística','automotive'=>'Automoción']);
+  echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Añadir las consultas a la cola. Si el servicio está autorizado, se ejecutarán automáticamente.</label>';end_form('Planificar búsquedas');
+ }
+ try{
+  $db=ds_store($dir);ds_queue_schema($db);
+  echo '<h3>Estado de la cola</h3>';
+  $counts=$db->query('SELECT state, COUNT(*) AS n FROM search_queue GROUP BY state')->fetchAll(PDO::FETCH_ASSOC);
+  foreach($counts as $row)echo '<p>'.h($row['state']).': '.h($row['n']).'</p>';
+  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';
+ }catch(Throwable $e){echo '<p>Repositorio no disponible. Compruebe PDO SQLite.</p>';}
+ echo '</section>';
+}
