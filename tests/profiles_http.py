@@ -269,6 +269,21 @@ with tempfile.TemporaryDirectory() as td:
    res=post(a,'aq_apply_json',e=e1,revision=rev,confirm='yes',all_fields='yes').json()
    check('sector' in res['applied'] and 'phone' in res['blocked'],'aprobación en bloque guarda dato válido y conserva conflicto')
    check(db()['companies'][e1]['phone']=='922111111','aprobación masiva no sobrescribe contacto')
+   # Manual proposal operations: no provider or network access.
+   d=db();rev=d['directory_quality'][e1]['snapshot']
+   post(teacher,'aq_discard_fields',expect=403,e=e1,revision=rev,proposal_field='phone',confirm='yes')
+   post(a,'aq_discard_fields',expect=409,e=e1,revision='obsolete',proposal_field='phone',confirm='yes')
+   post(a,'aq_discard_fields',e=e1,revision=rev,proposal_field='phone',confirm='yes')
+   d=db();check(d['directory_quality'][e1]['state']=='Revisada' and d['directory_quality'][e1]['discarded_fields'][0]['field']=='phone','descarte individual conserva trazabilidad')
+   d['companies'][e1]['sector']=''
+   (data/'data.json').write_text(json.dumps(d))
+   rev=subprocess.check_output(['php','-r','require $argv[1]."/lib.php";define("FPDUAL_ENTRY",true);require $argv[1]."/panels.php";$d=json_decode(file_get_contents($argv[2]),true);echo aq_snapshot($d["companies"][$argv[3]]);',str(work),str(data/'data.json'),e1],text=True)
+   d=db();d['directory_quality'][e1]={'state':'Pendiente de revisión','snapshot':rev,'at':int(time.time()),'source':'https://example.invalid/company','patch':{'sector':'Incorrecto','phone':'922222222'}}
+   (data/'data.json').write_text(json.dumps(d))
+   post(a,'aq_correct_field',expect=400,e=e1,revision=rev,proposal_field='sector',corrected_value='Asesoría',corrected_source='javascript:alert(1)',confirm='yes')
+   post(a,'aq_correct_field',e=e1,revision=rev,proposal_field='sector',corrected_value='Asesoría',corrected_source='https://example.invalid/contacto',confirm='yes')
+   d=db();check(d['companies'][e1]['sector']=='Asesoría' and d['directory_quality'][e1]['patch']=={'phone':'922222222'},'corrección manual incorpora solo campo elegido')
+   check(d['directory_quality'][e1]['manual_corrections'][0]['original']=='Incorrecto','corrección conserva valor original')
    # Regression: postal catalogue with trailing space after reversing article.
    (work/'postal-tenerife.csv').write_text('codigo_postal,municipio_nombre,entidad_singular_nombre,nucleo_nombre\n38650,Arona,Cristianos (Los),Los Cristianos\n38686,Guía de Isora,Alcalá,Alcalá\n',encoding='utf-8')
    d=db();ent=d['companies'][e1]

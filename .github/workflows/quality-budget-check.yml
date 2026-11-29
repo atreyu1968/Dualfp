@@ -1,0 +1,19 @@
+name: Directory quality regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [fix/directory-quality-cost-and-approval]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          php -l index.php
+          php -l panels.php
+          node --check app.js
+          php tests/quality_budget_test.php
+          php tests/imports_test.php
