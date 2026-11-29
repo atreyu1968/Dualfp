@@ -46,3 +46,51 @@ function cs_extract(string $html):array{
  }
  return array_map(fn($v)=>array_slice(array_values($v),0,20),$out);
 }
+
+function cs_same_host_url(string $base,string $href):?string{
+ try{[$host]=cs_target($base);}catch(InvalidArgumentException $e){return null;}
+ $href=trim(html_entity_decode($href,ENT_QUOTES|ENT_HTML5,'UTF-8'));
+ if($href===''||str_starts_with($href,'#')||str_starts_with($href,'?'))return null;
+ $href=explode('#',$href,2)[0];
+ if(str_starts_with($href,'//'))$href='https:'.$href;
+ elseif(!preg_match('/^[a-z][a-z0-9+.-]*:/i',$href)){
+  $path=parse_url($base,PHP_URL_PATH)?:'/';
+  $href='https://'.$host.(str_starts_with($href,'/')?$href:substr($path,0,strrpos($path,'/')+1).$href);
+ }
+ try{[$target]=cs_target($href);}catch(InvalidArgumentException $e){return null;}
+ if($host!==$target||parse_url($href,PHP_URL_QUERY)!==null)return null;
+ $parts=[];foreach(explode('/',parse_url($href,PHP_URL_PATH)?:'/') as $p){
+  if($p==='.'||$p==='')continue;
+  if($p==='..'){array_pop($parts);continue;}
+  if(preg_match('/%2e|%2f|%5c/i',$p))return null;
+  $parts[]=$p;
+ }
+ $path='/'.implode('/',$parts);
+ if(str_ends_with($href,'/')&&$path!=='/')$path.='/';
+ return 'https://'.$host.$path;
+}
+function cs_discover(string $base,string $html):array{
+ if(strlen($html)>524288)throw new InvalidArgumentException('HTML demasiado grande.');
+ $found=[];
+ // Only explicit anchors. Do not invent paths or follow arbitrary external links.
+ preg_match_all('~<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\')[^>]*>(.*?)</a\s*>~is',$html,$matches,PREG_SET_ORDER);
+ foreach($matches as $m){
+  $url=cs_same_host_url($base,$m[1]!==''?$m[1]:($m[2]??''));if(!$url||$url===$base)continue;
+  $label=strtolower(strip_tags(html_entity_decode($m[3],ENT_QUOTES|ENT_HTML5,'UTF-8')).' '.rawurldecode(parse_url($url,PHP_URL_PATH)??''));
+  $score=preg_match('/contact|contacto|localizaci|oficinas|delegaciones/iu',$label)?1:(preg_match('/aviso.?legal|legal.notice|impressum/iu',$label)?2:0);
+  if($score)$found[$url]=min($found[$url]??99,$score);
+ }
+ asort($found,SORT_NUMERIC);return array_slice(array_keys($found),0,2);
+}
+function cs_collect(string $url,callable $fetch,callable $allowed):array{
+ cs_target($url);$pages=[];$errors=[];$queue=[$url];$seen=[];
+ while($queue&&count($seen)<3){
+  $page=array_shift($queue);if(isset($seen[$page]))continue;$seen[$page]=true;
+  // Caller must verify authorization/robots policy before each fetch.
+  if(!$allowed($page)){$errors[$page]='Consulta no autorizada';continue;}
+  try{$html=$fetch($page);$contacts=cs_extract($html);$pages[$page]=$contacts;
+   if($page===$url)$queue=cs_discover($url,$html);
+  }catch(RuntimeException|InvalidArgumentException $e){$errors[$page]='Consulta no completada';}
+ }
+ return ['pages'=>$pages,'errors'=>$errors];
+}
