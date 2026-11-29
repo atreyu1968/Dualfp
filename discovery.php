@@ -328,6 +328,9 @@ function ds_candidate_action(array &$d,string $dir):string{
  if($mode==='discard'||$mode==='reopen'){
   $next=$mode==='discard'?'discarded':'pending';
   $q=$db->prepare("UPDATE candidates SET state=? WHERE id=? AND state IN ('pending','discarded')");$q->execute([$next,$id]);
+ }elseif($mode==='research'){
+  try{ds_research_enqueue($db,$r,field('verified_website',500));}catch(InvalidArgumentException $e){fail($e->getMessage(),409);}
+  flash('Investigación corporativa añadida a la cola.');return '?v=public_sources';
  }elseif($mode==='create'){
   $raw=[];foreach(['name','trade_name','nif','municipality','zone','address','website','emails','phone','sector','kind'] as $k)$raw[$k]=field($k,500);
   try{$mid=ds_create_from_review($d,$r,$raw);}catch(InvalidArgumentException|RuntimeException $e){fail($e->getMessage(),409);}
@@ -363,18 +366,20 @@ function ds_candidate_ui(array $d,string $dir,PDO $db):void{
  if($filter!=='all')$q->bindValue(':state',$filter);$q->bindValue(':offset',($page-1)*25,PDO::PARAM_INT);$q->execute();$ids=$q->fetchAll(PDO::FETCH_COLUMN);
  foreach(array_slice($ids,0,25) as $id){
   $r=ds_candidate_get($db,$id);if(!$r)continue;
-  $matches=ds_domain_matches($r,$d['companies']);
+  $research=ds_research_get($db,$id);$prefill=ds_research_prefill($research);$matches=ds_identity_matches($r,$prefill,$d['companies']);
   echo '<details><summary>'.h($r['title']).' · '.h($r['municipality']).($linked[$id]??[]?' · Vinculado':'').'</summary><p>'.h($r['snippet']).'</p><p><a href="'.h($r['url']).'" target="_blank" rel="noopener noreferrer">'.h($r['url']).'</a></p>';
-  foreach($matches as $m)echo '<p>Coincidencia por dominio: '.h($m['name']).($m['inactive']?' (inactiva)':'').'</p>';
+  foreach($matches as $m)echo '<p>Posible coincidencia: '.h($m['name']).($m['inactive']?' (inactiva)':'').'</p>';
   foreach($linked[$id]??[] as $mid)echo '<p>Evidencia vinculada a '.h($d['companies'][$mid]['name']??$mid).'</p>';
   if($edit){
    form_start('ds_candidate',['candidate'=>$id,'decision'=>$r['state']==='discarded'?'reopen':'discard']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form($r['state']==='discarded'?'Recuperar candidato':'Descartar candidato');
    if($r['state']==='pending'&&empty($linked[$id])){
+    if($research)echo '<p>Investigación corporativa: '.h($research['state']).'</p><details><summary>Evidencias de investigación</summary><pre>'.h(json_encode($research['result'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre></details>';
+    if(!$research||!in_array($research['state'],['pending','running'],true)){form_start('ds_candidate',['candidate'=>$id,'decision'=>'research']);input('verified_website','Web oficial comprobada',$prefill['website']??'','url',true);echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la consulta de esta web y he comprobado las condiciones de reutilización.</label>';end_form('Investigar web sin IA');}
     echo '<details><summary>Alta de empresa verificada</summary><p>Introduzca datos comprobados en la fuente. No se asignarán plazas ni se confirmarán centros de trabajo.</p>';
     form_start('ds_candidate',['candidate'=>$id,'decision'=>'create']);
-    input('name','Razón social comprobada','','text',true);input('trade_name','Nombre comercial');input('nif','NIF publicado (opcional)');
+    input('name','Razón social comprobada',$prefill['name']??'','text',true);input('trade_name','Nombre comercial',$prefill['trade_name']??'');input('nif','NIF publicado (opcional)',$prefill['nif']??'');
     $towns=array_keys(ds_municipalities());select_field('municipality','Municipio comprobado',array_combine($towns,$towns),$r['municipality']);
-    input('zone','Localidad comprobada','','text',true);input('address','Dirección comprobada','','text',true);input('website','Web oficial verificada','','url',true);input('emails','Correo profesional','','email',true);input('phone','Teléfono profesional','','tel',true);input('sector','Actividad económica','','text',true);
+    input('zone','Localidad comprobada',$prefill['zone']??'','text',true);input('address','Dirección comprobada',$prefill['address']??'','text',true);input('website','Web oficial verificada',$prefill['website']??'','url',true);input('emails','Correo profesional',$prefill['emails']??'','email',true);input('phone','Teléfono profesional',$prefill['phone']??'','tel',true);input('sector','Actividad económica',$prefill['sector']??'','text',true);
     select_field('kind','Tipo',['Empresa'=>'Empresa','Organismo'=>'Organismo','Asociación'=>'Asociación']);
     echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado la identidad, ubicación, contacto y procedencia de los datos.</label>';end_form('Incorporar empresa');echo '</details>';
    }
@@ -417,4 +422,65 @@ function ds_create_from_review(array &$d,array $candidate,array $raw):string{
  ps_link_evidence($p,'discovery',$candidate['id'],['name'=>$p['name'],'url'=>$candidate['url'],'website'=>$p['website'],'provider'=>$candidate['provider'],'investigated_at'=>date(DATE_ATOM,$candidate['last_seen'])]);
  $d['companies'][$mid]=$p;
  return $mid;
+}
+
+function ds_research_schema(PDO $db):void{
+ $db->exec("CREATE TABLE IF NOT EXISTS candidate_research (candidate_id TEXT PRIMARY KEY, website TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', payload TEXT, finished INTEGER)");
+}
+function ds_research_enqueue(PDO $db,array $candidate,string $web):void{
+ if($candidate['state']!=='pending')throw new InvalidArgumentException('Candidato no pendiente.');
+ [$host]=cs_target($web);
+ if(preg_replace('/^www\./','',$host)!==preg_replace('/^www\./','',$candidate['host']))throw new InvalidArgumentException('La web debe pertenecer al dominio localizado.');
+ ds_research_schema($db);
+ $q=$db->prepare("INSERT INTO candidate_research(candidate_id,website) VALUES(?,?) ON CONFLICT(candidate_id) DO UPDATE SET website=excluded.website,state='pending',payload=NULL,finished=NULL WHERE candidate_research.state IN ('failed','partial','processed','interrupted')");
+ $q->execute([$candidate['id'],$web]);
+}
+function ds_research_get(PDO $db,string $id):?array{
+ ds_research_schema($db);$q=$db->prepare('SELECT * FROM candidate_research WHERE candidate_id=?');$q->execute([$id]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$r)return null;
+ $r['result']=$r['payload']?json_decode($r['payload'],true,32,JSON_THROW_ON_ERROR):[];
+ unset($r['payload']);return $r;
+}
+function ds_research_run(PDO $db,string $dir,callable $investigate,int $limit=20):int{
+ ds_research_schema($db);$path=$dir.'/discovery-research.lock';
+ if(is_link($path))throw new RuntimeException('Ruta de bloqueo no válida.');
+ $lock=fopen($path,'c');if($lock===false)throw new RuntimeException('Bloqueo no disponible.');
+ try{
+  if(!flock($lock,LOCK_EX|LOCK_NB))return 0;
+  $db->exec("UPDATE candidate_research SET state='interrupted' WHERE state='running'");
+  $q=$db->prepare("SELECT r.candidate_id,r.website FROM candidate_research r JOIN candidates c ON c.id=r.candidate_id WHERE r.state='pending' AND c.state='pending' ORDER BY r.rowid LIMIT 1");
+  $claim=$db->prepare("UPDATE candidate_research SET state='running' WHERE candidate_id=? AND state='pending'");
+  $finish=$db->prepare("UPDATE candidate_research SET state=?,payload=?,finished=? WHERE candidate_id=? AND state='running'");
+  $done=0;
+  while($done<max(1,min(20,$limit))){
+   $q->execute();$r=$q->fetch(PDO::FETCH_ASSOC);$q->closeCursor();if(!$r)break;
+   $claim->execute([$r['candidate_id']]);if($claim->rowCount()!==1)continue;
+   $state='failed';$result=[];
+   try{
+    $result=$investigate($r['website']);
+    if(!is_array($result)||!is_array($result['result']['pages']??null)||!is_array($result['result']['errors']??null))throw new RuntimeException('Resultado no válido.');
+    $state=$result['result']['pages']?($result['result']['errors']?'partial':'processed'):'failed';
+   }catch(Throwable $e){$result=[];}
+   $finish->execute([$state,json_encode($result,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),time(),$r['candidate_id']]);$done++;
+  }
+  return $done;
+ }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
+function ds_research_prefill(?array $research):array{
+ if(!$research||!in_array($research['state'],['processed','partial'],true))return [];
+ $out=['website'=>$research['website']];$values=[];
+ $item=['url'=>$research['website'],'result'=>$research['result']];
+ foreach(cs_contact_proposals(['website'=>$research['website']],$item) as $k=>$p)$out[$k]=$p['value'];
+ foreach($research['result']['result']['pages']??[] as $page)foreach($page['organizations']??[] as $org){
+  foreach(['legalName'=>'name','name'=>'trade_name','taxID'=>'nif','description'=>'sector'] as $src=>$dst){
+   $v=cs_text($org[$src]??null,500);if($v!=='')$values[$dst][$v]=true;
+  }
+  foreach($org['addresses']??[] as $a){
+   $v=cs_text($a['streetAddress']??null,500);if($v!=='')$values['address'][$v]=true;
+   $v=cs_text($a['addressLocality']??null,250);if($v!=='')$values['zone'][$v]=true;
+  }
+ }
+ foreach($values as $k=>$v)if(count($v)===1)$out[$k]=array_key_first($v);
+ // Search municipality is not verified geography; administrator must check it.
+ return $out;
 }
