@@ -17,8 +17,13 @@ function ds_private_config(string $dir):?array{
  return $c;
 }
 try{
- $c=ds_private_config($dir);if(!$c)exit(0);
  $db=ds_store($dir);
+ // Candidate investigations are individually authorized when queued; no paid search key is required.
+ ds_research_run($db,$dir,function($url)use($dir){
+  $policy=cs_policy($url,fn($page)=>cs_fetch($page,true));
+  return cs_collect_cached($dir,$url,fn($page)=>cs_fetch($page),$policy);
+ },5);
+ $c=ds_private_config($dir);if(!$c)exit(0);
  // A changed or revoked configuration stops the current batch before the next request.
  $authorized=fn()=>ds_private_config($dir)===$c;
  ds_worker_run($dir,$db,fn($query)=>ds_brave_search($query,$c['token']),$authorized,$c['daily_limit']);
