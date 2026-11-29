@@ -112,3 +112,50 @@ function ds_reserve(string $dir,int $limit,int $now):bool{
   return true;
  }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
+
+function ds_store(string $dir):PDO{
+ $path=$dir.'/discovery.sqlite';
+ if(is_link($path))throw new RuntimeException('Ruta privada no válida.');
+ $db=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+ chmod($path,0600);$db->exec('PRAGMA busy_timeout=5000');
+ $db->exec('CREATE TABLE IF NOT EXISTS candidates (id TEXT PRIMARY KEY, url TEXT NOT NULL, host TEXT NOT NULL, municipality TEXT NOT NULL, state TEXT NOT NULL DEFAULT "pending", payload TEXT NOT NULL, last_seen INTEGER NOT NULL)');
+ $db->exec('CREATE INDEX IF NOT EXISTS ds_host ON candidates(host,municipality)');
+ $db->exec('CREATE TABLE IF NOT EXISTS sightings (candidate_id TEXT NOT NULL, query_id TEXT NOT NULL, provider TEXT NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY(candidate_id,query_id,provider))');
+ return $db;
+}
+function ds_save_candidates(PDO $db,array $candidates,int $now):int{
+ $db->beginTransaction();
+ try{
+  $insert=$db->prepare('INSERT INTO candidates(id,url,host,municipality,payload,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen');
+  $seen=$db->prepare('INSERT INTO sightings VALUES(?,?,?,?) ON CONFLICT(candidate_id,query_id,provider) DO UPDATE SET seen_at=excluded.seen_at');
+  $count=0;
+  foreach($candidates as $c){
+   // A shared corporate domain may cover several branches: do not merge on host alone.
+   $id=hash('sha256',$c['municipality'].'|'.$c['url']);
+   $insert->execute([$id,$c['url'],$c['host'],$c['municipality'],json_encode($c,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),$now]);
+   $seen->execute([$id,$c['query_id'],$c['provider'],$now]);$count++;
+  }
+  $db->commit();return $count;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function ds_domain_matches(array $candidate,array $companies):array{
+ $out=[];$host=preg_replace('/^www\./i','',strtolower($candidate['host']??''));
+ if($host==='')return [];
+ foreach($companies as $id=>$p){
+  $web=$p['website']??'';if(!is_string($web)||$web==='')continue;
+  $h=parse_url($web,PHP_URL_HOST);if(!is_string($h))continue;
+  if(preg_replace('/^www\./i','',strtolower($h))===$host)$out[]=['company'=>(string)$id,'name'=>$p['name']??'','municipality'=>$p['municipality']??'','inactive'=>!empty($p['directory_state']),'reason'=>'same_domain'];
+ }
+ return $out;
+}
+/** Execute one pending query, respecting the global reservation before any provider call. */
+function ds_execute_query(string $dir,PDO $db,array &$query,callable $search,string $provider,int $limit,int $now):bool{
+ if(($query['state']??'pending')!=='pending')return false;
+ if(!ds_reserve($dir,$limit,$now))return false;
+ try{
+  $rows=$search($query['query']);if(!is_array($rows))throw new RuntimeException('Respuesta no válida.');
+  $query['found']=ds_save_candidates($db,ds_candidates($query,$rows,$provider),$now);
+  $query['state']='processed';
+ }catch(Throwable $e){$query['state']='failed';$query['error']='Consulta o almacenamiento no completado';}
+ $query['finished']=$now;return true;
+}
