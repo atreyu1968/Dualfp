@@ -397,12 +397,12 @@ function cs_tax_id(string $v):string{
  if(in_array($v[0],['N','P','Q','R','S','W'],true))return $v[8]===$letter?$v:'';
  return in_array($v[8],[(string)$digit,$letter],true)?$v:'';
 }
-function cs_enrichment_proposals(array $company,array $item):array{
+function cs_enrichment_proposals(array $company,array $item,?array $catalogue=null):array{
  $out=cs_contact_proposals($company,$item);
  if(!empty($company['directory_state'])||($company['website']??'')!==($item['url']??null)||empty($item['url']))return $out;
  $names=[];foreach(['name','trade_name'] as $k){$v=cs_identity_key((string)($company[$k]??''));if($v!=='')$names[]=$v;}
  $existingTax=cs_tax_id((string)($company['nif']??''));
- $values=['trade_name'=>[],'nif'=>[],'sector'=>[],'registered_address'=>[]];$addresses=[];$catalogue=location_catalogue();
+ $values=['trade_name'=>[],'nif'=>[],'sector'=>[],'registered_address'=>[]];$addresses=[];$catalogue=$catalogue??location_catalogue();
  foreach($item['result']['result']['pages']??[] as $url=>$page){
   if(cs_same_host_url($item['url'],$url)===null)continue;
   foreach($page['organizations']??[] as $org){
@@ -448,18 +448,18 @@ function cs_enrichment_proposals(array $company,array $item):array{
    $old=trim((string)($company[$key]??''));
    if($old!==''&&location_norm($old)!==location_norm($v)){$compatible=false;break;}
   }
-  if($compatible&&location_error($loc,$company)==='')foreach($loc as $key=>$v){
+  if($compatible&&isset($catalogue[$loc['municipality']][$loc['locality']])&&in_array($loc['postal_code'],$catalogue[$loc['municipality']][$loc['locality']],true))foreach($loc as $key=>$v){
    if(trim((string)($company[$key]??''))==='')$out[$key]=['value'=>$v,'sources'=>array_keys($entry['sources'])];
   }
  }
  return $out;
 }
 /** Only explicitly typed local establishments with a matching legal identity can become site proposals. */
-function cs_site_proposals(array $company,array $item):array{
+function cs_site_proposals(array $company,array $item,?array $catalogue=null):array{
  if(!empty($company['directory_state'])||empty($company['website'])||$company['website']!==($item['url']??null))return [];
  $tax=cs_tax_id((string)($company['nif']??''));
  $legal=cs_identity_key((string)($company['name']??''));
- $catalogue=location_catalogue();$out=[];
+ $catalogue=$catalogue??location_catalogue();$out=[];
  foreach($item['result']['result']['pages']??[] as $url=>$page){
   if(cs_same_host_url($item['url'],$url)===null)continue;
   foreach($page['organizations']??[] as $org){
