@@ -42,3 +42,29 @@ $bad=cs_structured('<script type="application/ld+json">'.json_encode($org).'</sc
 cs_assert(!isset($bad[0]['email'],$bad[0]['description'])&&!isset($bad[0]['email'])&&!isset($bad[0]['description']),'reject malformed fields');
 $multiple=cs_collect($base,fn($url)=>$fixture,fn($url)=>true);
 cs_assert(isset($multiple['pages'][$base]['organizations'][0]['legalName']),'preserve structured evidence per page');
+
+$dir=sys_get_temp_dir().'/dualfp-cs-'.bin2hex(random_bytes(8));mkdir($dir,0700);
+try{
+ $calls=0;$fetch=function($url)use(&$calls){$calls++;return '<a href="mailto:info@example.com">Contacto</a>';};
+ $allow=fn($url)=>true;
+ $first=cs_collect_cached($dir,$base,$fetch,$allow);
+ cs_assert(!$first['cached']&&$calls===1,'first investigation fetches website');
+ $second=cs_collect_cached($dir,$base,$fetch,$allow);
+ cs_assert($second['cached']&&$calls===1,'cache avoids repeated request');
+ cs_assert($second['result']===$first['result'],'cache preserves evidence');
+ $forced=cs_collect_cached($dir,$base,$fetch,$allow,true);
+ cs_assert(!$forced['cached']&&$calls===2,'forced investigation bypasses cache');
+ $denied=cs_collect_cached($dir,$base,$fetch,fn($url)=>false);
+ cs_assert(!$denied['cached']&&!$denied['result']['pages']&&$calls===2,'revoked policy blocks cached evidence');
+ cs_assert(cs_cache_read($dir,$base,60,$forced['at']+60)===null,'expired cache not returned');
+ $key=cs_cache_key($base);
+ cs_assert((fileperms($dir.'/corporate-cache/'.$key.'.json')&0777)===0600,'cache file private');
+ file_put_contents($dir.'/corporate-cache/'.$key.'.json','invalid JSON');
+ cs_assert(cs_cache_read($dir,$base)===null,'corrupted cache ignored');
+ $other='https://example.org/';
+ $partial=cs_collect_cached($dir,$other,fn($url)=>throw new RuntimeException('fixture failure'),$allow);
+ cs_assert(!$partial['result']['pages']&&cs_cache_read($dir,$other)===null,'failed investigations not cached');
+}finally{
+ foreach(glob($dir.'/corporate-cache/*')?:[] as $file)unlink($file);
+ if(is_dir($dir.'/corporate-cache'))rmdir($dir.'/corporate-cache');rmdir($dir);
+}
