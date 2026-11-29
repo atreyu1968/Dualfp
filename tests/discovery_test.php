@@ -57,6 +57,10 @@ try{
  $_SESSION['role']='admin';
  $d['courses']['2026-2027']=['closed'=>false];
  $d['companies']['c3']=['name'=>'Empresa sin web','municipality'=>'Arona','website'=>''];
+ // The default research filter is unplanned; seed an actual unplanned candidate.
+ $fresh=ds_candidates($plans[0],[['url'=>'https://fresh.example.org/','title'=>'Fresh candidate']],'brave');
+ ds_save_candidates($db,$fresh,time());
+ $_GET=['research_state'=>'unplanned','missing_web_state'=>'all'];
  $next['token']='test_secret_not_for_html';ds_config_save($dir,$next);
  ob_start();ds_admin_ui($d,$dir);$markup=ob_get_clean();
  ds_check(!str_contains($markup,'Repositorio no disponible'),'admin panel renders without swallowed exception');
