@@ -295,3 +295,6 @@ $contact['data']['emails']='info@example.invalid';rc_check(tp_contact_ready($con
 $contact['data']['phone']='123';rc_check(!tp_contact_ready($contact),'Teléfono inválido bloquea importación');
 $tp['budget']=20;$tp['rows']=['a'=>['data'=>['name'=>'A','phone'=>'922111111','emails'=>'','source'=>'https://example.invalid/a'],'verified'=>true],'b'=>['data'=>['name'=>'B','phone'=>'','emails'=>'info@example.invalid','source'=>'https://example.invalid/b'],'verified'=>true]];
 $tp['history'][]=['kind'=>'verify','candidate'=>'a'];rc_check(tp_next($tp)['candidate']==='b','Continúa buscando contactos aunque ficha ya investigada; reparte intentos');
+
+foreach(['juridico','asesores','contageneral','asesoriaconsulting','hola','info','fiscal','laboral'] as $box)rc_check(aw_public_mail($box.'@example.invalid'),'Buzón departamental admitido: '.$box);
+rc_check(!aw_public_mail('nombre.apellido@example.invalid')&&!aw_public_mail('info-invalido'),'Rechaza correo nominativo y sintaxis inválida');

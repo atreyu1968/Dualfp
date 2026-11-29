@@ -65,3 +65,6 @@ Se añade selección global mediante casilla, selección de todos los campos de 
 
 ## Prospección territorial
 Ocho líneas iniciales, ampliaciones acotadas, verificaciones individuales y almacenamiento persistente. Pruebas de ámbito territorial, deduplicación, marcas relacionadas, presupuesto, permisos, preparación sin API, importación real con fuente, mapa y centro de trabajo, y navegador con respuestas simuladas. El límite cuenta peticiones, no euros; no se ha utilizado una API real. Pendiente CI definitiva.
+
+## Comprobación práctica de contactos
+En una investigación manual de asesorías de Los Cristianos se localizaron buzones departamentales publicados (jurídico, asesores, contabilidad general, asesoría consulting) que la lista anterior rechazaba. Se unifica la validación para prospección, revisión de fichas e importación; se mantiene la exclusión de buzones claramente nominativos. La búsqueda rápida tampoco permite importar sin teléfono y correo. Pruebas unitarias con datos ficticios. La prueba web manual no equivale a una ejecución real de la API configurada por el usuario.
