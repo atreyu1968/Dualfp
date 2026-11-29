@@ -140,6 +140,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   foreach($ids as $id){
    if($mode==='purge'){
     $reasons=company_trash_blockers($d,$id);if($reasons){$blocked++;$blockedDetails[]=$d['companies'][$id]['name'].': '.implode(', ',$reasons);continue;}
+    company_purge_prospecting($d,$id);
     foreach($d['links'] as &$ls)foreach(array_keys($ls) as $key)if(master_id((string)$key)===$id)unset($ls[$key]);unset($ls);
     unset($d['companies'][$id],$d['campaign_permissions'][$id],$d['directory_quality'][$id],$d['directory_verification'][$id],$d['directory_changes'][$id],$d['first_contact'][$id],$d['company_course_history'][$id]);
    }elseif($mode==='restore'){unset($d['companies'][$id]['directory_state'],$d['companies'][$id]['directory_state_at']);}
