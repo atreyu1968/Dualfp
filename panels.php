@@ -1997,6 +1997,9 @@ function aq_review_due(array $e,array $r):bool{return !aq_processed($e,$r);}
 function aq_snapshot(array $e):string{
  return hash('sha256',json_encode(array_intersect_key($e,aq_fields()+['name'=>1,'zone'=>1,'directory_state'=>1,'location_legacy'=>1]),JSON_THROW_ON_ERROR));
 }
+function aq_identity_snapshot(array $e):string{
+ $v=[];foreach(['name','nif','trade_name','municipality','locality','zone','address','website','phone'] as $k)$v[$k]=(string)($e[$k]??'');return hash('sha256',json_encode($v,JSON_THROW_ON_ERROR));
+}
 function aq_corporate_nif(string $v):string{$n=imp_nif($v);return preg_match('/^[ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]$/D',$n)?$n:'';}
 function aq_host(string $v):string{
  if(!company_web_valid($v))return '';return preg_replace('/^www\./','',strtolower((string)parse_url($v,PHP_URL_HOST)));
@@ -2093,6 +2096,7 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  if(field('confirm')!=='yes')aq_json(['error'=>'Autorice el consumo de API'],400);
  $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];$localOnly=field('mode')==='local';$old=$d['companies'][$mid];$prior=$d['directory_quality'][$mid]??[];$snapshot=aq_snapshot($old);
  if(($prior['state']??'')==='Consultando'&&time()-($prior['started']??0)<180)aq_json(['error'=>'Existe una consulta en curso o sin confirmar. No repita la solicitud.'],409);
+ if(($prior['state']??'')==='Pendiente de revisión'&&!empty($prior['patch']))aq_json(['state'=>$prior['state'],'fields'=>count($prior['patch']),'filled'=>0,'skipped'=>true,'note'=>'Revise las propuestas guardadas antes de consultar otra vez.']);
  $local=aq_local_patch($old,location_catalogue());$filled=0;
  if($local){
   $new=array_replace($old,$local);$v=[];foreach(['municipality','locality','postal_code'] as $k)$v[$k]=$new[$k]??'';
@@ -2104,7 +2108,7 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
   }
  }
  if($localOnly)aq_json(['state'=>$filled?'Datos locales completados':'Sin datos locales adicionales','fields'=>0,'filled'=>$filled,'skipped'=>true]);
- if(($prior['state']??'')==='Pendiente de revisión'&&!empty($prior['patch']))aq_json(['state'=>$prior['state'],'fields'=>count($prior['patch']),'filled'=>$filled,'skipped'=>true,'note'=>'Revise las propuestas guardadas antes de consultar otra vez.']);
+ 
  if(($prior['state']??'')==='Error de consulta'&&field('retry')!=='yes')aq_json(['state'=>$prior['state'],'fields'=>0,'filled'=>$filled,'skipped'=>true,'note'=>'Error previo: reintento requiere autorización expresa.']);
  if(aq_processed($old,$prior)&&field('retry')!=='yes')aq_json(['state'=>$prior['state'],'fields'=>count($prior['patch']??[]),'filled'=>$filled,'skipped'=>true]);
  if(!aq_basic_missing($old)){$d['directory_quality'][$mid]=['state'=>'Completa','version'=>2,'snapshot'=>$snapshot,'at'=>time(),'patch'=>[]];save_db($dir,$d);aq_json(['state'=>'Completa','fields'=>0,'filled'=>$filled,'skipped'=>true]);}
@@ -2125,7 +2129,7 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
   $col=aq_collect($old,$r['rows']??[]);$result['diagnostic']=$r['diagnostic']??[];$result['matches']=$col['matches'];$result['conflicts']=$col['conflicts'];
   if($col['matches']){foreach($col['candidates'] as $k=>$v){$result['patch'][$k]=$v['value'];$result['sources'][$k]=$v['source'];}$sourceList=$result['sources']??[];$result['source']=reset($sourceList)?:'';$result['state']=$result['patch']?'Pendiente de revisión':'Sin datos adicionales';$result['note']=$result['patch']?'Compruebe las fuentes por campo.':'No se localizaron datos ausentes compatibles.';if($col['conflicts'])$result['note'].=' Datos contradictorios omitidos: '.implode(', ',$col['conflicts']);}
  }
- $result['usage']=$r['usage']??[];$d['directory_quality'][$mid]=$result;save_db($dir,$d);
+ $result['identity_snapshot']=aq_identity_snapshot($old);$result['usage']=$r['usage']??[];$d['directory_quality'][$mid]=$result;save_db($dir,$d);
  aq_json(['state'=>$result['state'],'fields'=>count($result['patch']),'filled'=>$filled,'note'=>$result['note'],'stop'=>$result['state']==='Error de consulta']);
 }
 /* Validate selected proposals, preserving valid independent fields when others conflict. */
@@ -2134,6 +2138,7 @@ function aq_apply_core(array &$d,string $mid,string $revision,array $fields,bool
  if(!company_active($d,$mid)||master_id($mid)!==$mid||!$r||($r['state']??'')!=='Pendiente de revisión')return ['error'=>'No hay propuesta pendiente para esta ficha.','status'=>409];
  $old=$d['companies'][$mid];
  if(!hash_equals((string)$r['snapshot'],$revision))return ['error'=>'La propuesta cambió. Recargue la ficha; no es necesario consultar la API.','status'=>409];
+ if(!hash_equals((string)$r['snapshot'],aq_snapshot($old))&&(!isset($r['identity_snapshot'])||!hash_equals($r['identity_snapshot'],aq_identity_snapshot($old))))return ['error'=>'La identidad o ubicación de la ficha cambió; compruebe manualmente las fuentes conservadas antes de trasladar datos.','status'=>409];
  $proposed=$r['patch']??[];if($all)$fields=array_keys($proposed);
  if(!$fields||count($fields)>count(aq_fields()))return ['error'=>'Seleccione al menos un campo.','status'=>400];
  $wanted=[];$blocked=[];$geo=array_flip(['municipality','locality','postal_code']);
@@ -2164,7 +2169,7 @@ function aq_apply_core(array &$d,string $mid,string $revision,array $fields,bool
  if($applied){
   $d['companies'][$mid]=$new;$sources=[];foreach($applied as $k=>$val){$source=$r['sources'][$k]??$r['source'];$sources[$k]=$source;$d['directory_verification'][$mid][$k]=['source'=>$source,'at'=>date(DATE_ATOM),'actor'=>ai_owner()];}
   $d['directory_changes'][$mid][]=['actor'=>ai_owner(),'at'=>date(DATE_ATOM),'before'=>array_intersect_key($old,$applied),'after'=>$applied,'sources'=>$sources,'type'=>'Enriquecimiento de datos ausentes'];
-  $remaining=array_diff_key($proposed,$applied);$d['directory_quality'][$mid]['state']=$remaining?'Pendiente de revisión':'Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['patch']=$remaining;$d['directory_quality'][$mid]['applied']=array_values(array_unique(array_merge($r['applied']??[],array_keys($applied))));
+  $remaining=array_diff_key($proposed,$applied);$d['directory_quality'][$mid]['state']=$remaining?'Pendiente de revisión':'Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['identity_snapshot']=aq_identity_snapshot($new);$d['directory_quality'][$mid]['patch']=$remaining;$d['directory_quality'][$mid]['applied']=array_values(array_unique(array_merge($r['applied']??[],array_keys($applied))));
   audit($d,'Enriquecimiento empresarial revisado',$d['settings']['active'],$mid);
  }
  $d['directory_quality'][$mid]['blocked']=$blocked;
