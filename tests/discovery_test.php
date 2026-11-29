@@ -6,6 +6,9 @@ require __DIR__.'/../imports.php';
 require __DIR__.'/../public_sources.php';
 require __DIR__.'/../corporate_sources.php';
 require __DIR__.'/../discovery.php';
+// Match the production form helpers, which live in the front controller.
+function form_start(string $a,array $p=[],bool $upload=false):void{echo '<form method="post"><input type="hidden" name="action" value="'.h($a).'">';foreach($p as $k=>$v)echo '<input type="hidden" name="'.h($k).'" value="'.h($v).'">';}
+function end_form(string $label='Guardar'):void{echo '<button type="submit">'.h($label).'</button></form>';}
 function ds_check(bool $ok,string $label):void{
  if(!$ok)throw new RuntimeException('FAIL '.$label);
  echo "OK $label\n";
@@ -51,6 +54,18 @@ try{
  $next=ds_config_read($dir);ds_check(!$next['enabled']&&$next['daily_limit']===0,'disabled default');
  ds_config_save($dir,$next);ds_check(ds_config_read($dir)===$next,'private configuration roundtrip');
  ds_check((fileperms($dir.'/discovery-config.json')&0777)===0600,'configuration permission');
+ $_SESSION['role']='admin';
+ $d['courses']['2026-2027']=['closed'=>false];
+ $d['companies']['c3']=['name'=>'Empresa sin web','municipality'=>'Arona','website'=>''];
+ $next['token']='test_secret_not_for_html';ds_config_save($dir,$next);
+ ob_start();ds_admin_ui($d,$dir);$markup=ob_get_clean();
+ ds_check(!str_contains($markup,'Repositorio no disponible'),'admin panel renders without swallowed exception');
+ ds_check(str_contains($markup,'name="api_token"')&&!str_contains($markup,$next['token']),'credential never rendered');
+ ds_check(str_contains($markup,'discovery_company_ids[]')&&str_contains($markup,'discovery_research_ids[]'),'bulk selection fields rendered');
+ ds_check(str_contains($markup,'data-ps-select="all"')&&str_contains($markup,'data-ps-select="none"'),'bulk buttons rendered');
+ $d['courses']['2026-2027']['closed']=true;
+ ob_start();ds_admin_ui($d,$dir);$markup=ob_get_clean();
+ ds_check(!str_contains($markup,'name="api_token"')&&!str_contains($markup,'discovery_company_ids[]'),'closed course read only');
  echo "Discovery suite passed\n";
 }finally{
  $db=null;foreach(glob($dir.'/*')?:[] as $file)if(is_file($file))unlink($file);rmdir($dir);
