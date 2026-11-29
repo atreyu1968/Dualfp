@@ -199,10 +199,16 @@ function company_trash_blockers(array $d,string $master):array{
  if(!empty($e['ever_assigned'])||in_array(true,array_map('boolval',$d['company_course_history'][$master]??[]),true))$reasons[]='Historial de alumnado asignado';
  $ids=[$master];foreach($d['links']??[] as $links)foreach($links as $id=>$l)if(master_id((string)$id)===$master)$ids[]=(string)$id;
  foreach($d['students']??[] as $students)foreach($students as $st)if(master_id((string)($st['company']??''))===$master)$reasons[]='Alumnado asignado';
- foreach(['student_trash'=>'Alumnado en papelera','student_move_history'=>'Historial de cambios de alumnado','attendance'=>'Asistencia','attendance_history'=>'Historial de asistencia','gd_tracking'=>'Seguimiento formativo','gd_tracking_history'=>'Historial formativo','company_followup'=>'Seguimiento de prácticas','docs'=>'Documentos asociados','signature_requests'=>'Documentos y firmas','accounts'=>'Cuentas vinculadas','invites'=>'Invitaciones vigentes o registradas','interest_evidence'=>'Evidencias de interés','campaign_permissions'=>'Permisos de comunicación','campaigns'=>'Campañas vinculadas','inbox'=>'Mensajes recibidos','internal_messages'=>'Mensajes internos','contact_agenda'=>'Agenda vinculada','contact_agenda_history'=>'Historial de agenda','placement_alternatives'=>'Propuestas de plazas','campaign_reminders'=>'Recordatorios','directory_offers'=>'Ofertas registradas','migration_archive'=>'Historial de migración','annual_responses'=>'Respuestas empresariales'] as $key=>$label){
+ foreach(['student_trash'=>'Alumnado en papelera','student_move_history'=>'Historial de cambios de alumnado','attendance'=>'Asistencia','attendance_history'=>'Historial de asistencia','gd_tracking'=>'Seguimiento formativo','gd_tracking_history'=>'Historial formativo','company_followup'=>'Seguimiento de prácticas','docs'=>'Documentos asociados','signature_requests'=>'Documentos y firmas','accounts'=>'Cuentas vinculadas','invites'=>'Invitaciones vigentes o registradas','interest_evidence'=>'Evidencias de interés','campaign_permissions'=>'Permisos de comunicación','inbox'=>'Mensajes recibidos','internal_messages'=>'Mensajes internos','contact_agenda'=>'Agenda vinculada','contact_agenda_history'=>'Historial de agenda','placement_alternatives'=>'Propuestas de plazas','campaign_reminders'=>'Recordatorios','annual_responses'=>'Respuestas empresariales'] as $key=>$label){
   foreach($ids as $id)if(mg_reference($d[$key]??[],$id)){$reasons[]=$label;break;}
  }
  return array_values(array_unique($reasons));
+}
+/** Remove operational prospecting references; never remove student or document history. */
+function company_purge_prospecting(array &$d,string $master):void{
+ foreach($d['campaigns']??[] as $cid=>$campaign)foreach(array_keys($campaign['rows']??[]) as $eid)if(master_id((string)$eid)===$master)unset($d['campaigns'][$cid]['rows'][$eid]);
+ foreach($d['directory_offers']??[] as $cid=>$offers)unset($d['directory_offers'][$cid][$master]);
+ foreach($d['migration_archive']??[] as $cid=>$records)foreach($records as $rid=>$r)if(($r['master']??'')===$master||master_id((string)($r['link_id']??''))===$master)unset($d['migration_archive'][$cid][$rid]);
 }
 function company_remove(array &$d,string $cid,string $eid,bool $global):void{
  require_admin();editable($d,$cid);participation($d,$cid,$eid);$master=master_id($eid);company($d,$master);
