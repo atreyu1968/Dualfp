@@ -191,10 +191,32 @@ function ps_link_evidence(array &$company,string $type,string $reference,array $
  if(isset($company['public_source_evidence'][$key]))return;
  $company['public_source_evidence'][$key]=['type'=>$type,'reference'=>$reference,'linked_at'=>date(DATE_ATOM)]+$evidence;
 }
+function ps_company_evidence_ui(array $d,string $mid):void{
+ if(($_SESSION['role']??'')!=='admin'||!isset($d['companies'][$mid]))return;
+ $p=$d['companies'][$mid];$rows=$p['public_source_evidence']??[];
+ // Include legacy source imports that predate the unified evidence store.
+ if(!empty($p['borme_reference'])){
+  $key=hash('sha256','borme|'.$p['borme_reference']);
+  $rows[$key]??=['type'=>'borme','reference'=>$p['borme_reference'],'name'=>$p['name'],'municipality'=>$p['municipality']??'','registered_address'=>$p['registered_address']??'','url'=>$d['public_source_reviews'][$p['borme_reference']]['source']??''];
+ }
+ if(!empty($p['professional_candidate'])){
+  $id=$p['professional_candidate'];$r=$d['professional_candidates'][$id]??[];$key=hash('sha256','professional|'.$id);
+  $rows[$key]??=['type'=>'professional','reference'=>$id,'name'=>$r['profile']['name']??$p['name'],'municipality'=>$r['profile']['municipality']??'','url'=>$r['source_url']??'','website'=>$r['profile']['website']??''];
+ }
+ echo '<section class="card"><h2>Fuentes y evidencias</h2><p>Expediente interno de prospección. Las evidencias no acreditan por sí solas actividad vigente ni centro de trabajo.</p>';
+ if(!$rows){echo '<p>No hay evidencias vinculadas.</p></section>';return;}
+ foreach(array_reverse($rows,true) as $r){
+  echo '<details><summary>'.h(($r['type']??'')==='borme'?'BORME':'Fuente profesional').' · '.h($r['name']??'').'</summary>';
+  foreach(['reference'=>'Referencia','municipality'=>'Municipio publicado','registered_address'=>'Domicilio social publicado (no centro de trabajo)','linked_at'=>'Fecha de vinculación'] as $k=>$label)if(!empty($r[$k]))echo '<p><strong>'.h($label).':</strong> '.h($r[$k]).'</p>';
+  foreach(['url'=>'Consultar fuente original','website'=>'Consultar web aportada'] as $k=>$label)if(!empty($r[$k])&&location_safe_url($r[$k]))echo '<p><a href="'.h($r[$k]).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></p>';
+  echo '</details>';
+ }
+ echo '</section>';
+}
 function ps_link_action(array &$d,string $dir):string{
  require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme que ambas referencias corresponden a la misma empresa.');
  $type=field('source_type');$ref=field('source_ref',100);$company=field('company');
- if(!isset($d['companies'][$company])||!is_array($d['companies'][$company]))fail('Empresa no válida.',404);
+ if(!company_active($d,$company)||!isset($d['companies'][$company])||!is_array($d['companies'][$company]))fail('Empresa no válida.',404);
  if($type==='professional'){
   $r=$d['professional_candidates'][$ref]??null;if(!$r||($r['state']??'')!=='reviewed')fail('El candidato debe estar revisado.',409);
   $p=$r['profile'];$evidence=['name'=>$p['name'],'municipality'=>$p['municipality'],'url'=>$r['source_url'],'website'=>$p['website']??''];
@@ -216,7 +238,7 @@ function ps_link_ui(array $d,string $dir):void{
  if($type==='professional'){$r=$d['professional_candidates'][$ref]??null;if($r&&($r['state']??'')==='reviewed'){$name=$r['profile']['name'];$town=$r['profile']['municipality'];}}
  elseif($type==='borme'&&($d['public_source_reviews'][$ref]['state']??'')==='reviewed'){try{$db=ps_store($dir);if($db){$q=$db->prepare('SELECT payload FROM candidates WHERE reference=?');$q->execute([$ref]);$raw=$q->fetchColumn();$r=$raw?ps_candidate(json_decode($raw,true)??[]):null;if($r){$name=$r['name'];$town=$r['town'];}}}catch(Throwable $e){}}
  if($name==='')return;
- $options=[];foreach($d['companies'] as $id=>$p)$options[$id]=($p['name']??$id).' · '.($p['municipality']??$p['zone']??'');asort($options,SORT_NATURAL|SORT_FLAG_CASE);
+ $options=[];foreach($d['companies'] as $id=>$p)if(company_active($d,(string)$id))$options[$id]=($p['name']??$id).' · '.($p['municipality']??$p['zone']??'');asort($options,SORT_NATURAL|SORT_FLAG_CASE);
  echo '<section class="card"><h2>Vincular fuente a empresa existente</h2><p>'.h($name.' · '.$town).'</p>';
  form_start('ps_link',['source_type'=>$type,'source_ref'=>$ref]);select_field('company','Empresa de destino',[''=>'Seleccione una empresa']+$options,'',true);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que se trata de la misma empresa. Conservar evidencia sin modificar los datos existentes.</label>';end_form('Vincular fuente');echo '</section>';
 }
