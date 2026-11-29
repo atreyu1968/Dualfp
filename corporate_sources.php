@@ -88,9 +88,41 @@ function cs_collect(string $url,callable $fetch,callable $allowed):array{
   $page=array_shift($queue);if(isset($seen[$page]))continue;$seen[$page]=true;
   // Caller must verify authorization/robots policy before each fetch.
   if(!$allowed($page)){$errors[$page]='Consulta no autorizada';continue;}
-  try{$html=$fetch($page);$contacts=cs_extract($html);$pages[$page]=$contacts;
+  try{$html=$fetch($page);$contacts=cs_extract($html);$contacts['organizations']=cs_structured($html);$pages[$page]=$contacts;
    if($page===$url)$queue=cs_discover($url,$html);
   }catch(RuntimeException|InvalidArgumentException $e){$errors[$page]='Consulta no completada';}
  }
  return ['pages'=>$pages,'errors'=>$errors];
+}
+
+function cs_text($v,int $max=500):string{
+ return is_string($v)&&strlen($v)<=$max&&!preg_match('/[\x00-\x1f<>]/',$v)?trim($v):'';
+}
+function cs_structured(string $html):array{
+ if(strlen($html)>524288)throw new InvalidArgumentException('HTML demasiado grande.');
+ $out=[];$budget=300;
+ preg_match_all('~<script\b[^>]*\btype\s*=\s*(?:"application/ld\+json"|\'application/ld\+json\')[^>]*>(.*?)</script\s*>~is',$html,$matches);
+ $walk=function($node,int $depth=0)use(&$walk,&$out,&$budget){
+  if(!is_array($node)||$depth>12||--$budget<0||count($out)>=20)return;
+  if(array_is_list($node)){foreach($node as $child)$walk($child,$depth+1);return;}
+  $types=(array)($node['@type']??[]);
+  $types=array_map(fn($t)=>is_string($t)?preg_replace('~^https?://schema\.org/~','',$t):'',$types);
+  if(array_intersect($types,['Organization','LocalBusiness','ProfessionalService','AccountingService','LegalService','FinancialService','RealEstateAgent','Store','Hotel','EmploymentAgency','Corporation'])){
+   $row=[];
+   foreach(['name','legalName','description','taxID','vatID'] as $k){$v=cs_text($node[$k]??null,$k==='description'?1000:250);if($v!=='')$row[$k]=$v;}
+   $email=cs_text($node['email']??null,254);if(filter_var($email,FILTER_VALIDATE_EMAIL))$row['email']=$email;
+   $tel=cs_text($node['telephone']??null,40);
+   if(preg_match('/^\+?[0-9 ().-]{7,30}$/D',$tel)){$tel=preg_replace('/[^0-9+]/','',$tel);if(preg_match('/^(?:\+34|0034)?[6789][0-9]{8}$/D',$tel))$row['telephone']=$tel;}
+   $addresses=$node['address']??[];if(is_array($addresses)&&!array_is_list($addresses))$addresses=[$addresses];
+   if(is_array($addresses))foreach(array_slice($addresses,0,10) as $address){
+    if(!is_array($address))continue;$a=[];
+    foreach(['streetAddress','postalCode','addressLocality','addressRegion','addressCountry'] as $k){$v=cs_text($address[$k]??null,250);if($v!=='')$a[$k]=$v;}
+    if($a)$row['addresses'][]=$a;
+   }
+   if($row)$out[hash('sha256',json_encode($row,JSON_INVALID_UTF8_SUBSTITUTE))]=$row;
+  }
+  if(isset($node['@graph']))$walk($node['@graph'],$depth+1);
+ };
+ foreach(array_slice($matches[1],0,20) as $json){if(strlen($json)>131072)continue;$data=json_decode($json,true,32);if(json_last_error()===JSON_ERROR_NONE)$walk($data);}
+ return array_values($out);
 }
