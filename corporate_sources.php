@@ -126,3 +126,46 @@ function cs_structured(string $html):array{
  foreach(array_slice($matches[1],0,20) as $json){if(strlen($json)>131072)continue;$data=json_decode($json,true,32);if(json_last_error()===JSON_ERROR_NONE)$walk($data);}
  return array_values($out);
 }
+
+/** Cache only extracted evidence, never downloaded HTML or credentials. */
+function cs_cache_key(string $url):string{
+ cs_target($url);return hash('sha256','corporate-v1|'.$url);
+}
+function cs_cache_read(string $dir,string $url,int $ttl=604800,?int $now=null):?array{
+ $key=cs_cache_key($url);$path=$dir.'/corporate-cache/'.$key.'.json';$now=$now??time();
+ if(!is_file($path)||is_link($path)||filesize($path)>1048576)return null;
+ $raw=file_get_contents($path);if($raw===false)return null;
+ $row=json_decode($raw,true);
+ if(!is_array($row)||($row['version']??null)!==1||($row['url']??null)!==$url||!is_int($row['at']??null)||$row['at']>$now||$now-$row['at']>=max(0,min($ttl,2592000))||!is_array($row['result']['pages']??null)||!is_array($row['result']['errors']??null))return null;
+ return $row;
+}
+function cs_cache_write(string $dir,string $url,array $result,?int $now=null):void{
+ $key=cs_cache_key($url);$folder=$dir.'/corporate-cache';
+ if(is_link($folder)||(!is_dir($folder)&&!mkdir($folder,0700)&&!is_dir($folder)))throw new RuntimeException('Caché privada no disponible.');
+ $row=['version'=>1,'url'=>$url,'at'=>$now??time(),'result'=>$result];
+ $raw=json_encode($row,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+ if(strlen($raw)>1048576)throw new RuntimeException('Resultado demasiado grande.');
+ $tmp=tempnam($folder,'.cache-');if($tmp===false)throw new RuntimeException('No se pudo preparar la caché.');
+ try{
+  if(!chmod($tmp,0600)||file_put_contents($tmp,$raw)!==strlen($raw)||!rename($tmp,$folder.'/'.$key.'.json'))throw new RuntimeException('No se pudo guardar la caché.');
+ }finally{if(is_file($tmp))unlink($tmp);}
+}
+function cs_collect_cached(string $dir,string $url,callable $fetch,callable $allowed,bool $force=false,int $ttl=604800):array{
+ // A cached result must not bypass a newly revoked authorization.
+ if(!$allowed($url))return ['cached'=>false,'result'=>['pages'=>[],'errors'=>[$url=>'Consulta no autorizada']]];
+ $key=cs_cache_key($url);$folder=$dir.'/corporate-cache';
+ if(is_link($folder)||(!is_dir($folder)&&!mkdir($folder,0700)&&!is_dir($folder)))throw new RuntimeException('Caché privada no disponible.');
+ $lock=fopen($folder.'/'.$key.'.lock','c');if($lock===false)throw new RuntimeException('No se pudo bloquear la investigación.');
+ try{
+  if(!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException('Investigación en curso.');
+  $cached=$force?null:cs_cache_read($dir,$url,$ttl);
+  if($cached){
+   $result=$cached['result'];foreach(array_keys($result['pages']) as $page)if(!$allowed($page)){unset($result['pages'][$page]);$result['errors'][$page]='Consulta no autorizada';}
+   return ['cached'=>true,'at'=>$cached['at'],'result'=>$result];
+  }
+  $result=cs_collect($url,$fetch,$allowed);$at=time();
+  // Do not cache failures or partial investigations as completed.
+  if($result['pages']&&!$result['errors'])cs_cache_write($dir,$url,$result,$at);
+  return ['cached'=>false,'at'=>$at,'result'=>$result];
+ }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
