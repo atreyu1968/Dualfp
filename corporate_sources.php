@@ -108,7 +108,7 @@ function cs_structured(string $html):array{
   $types=(array)($node['@type']??[]);
   $types=array_map(fn($t)=>is_string($t)?preg_replace('~^https?://schema\.org/~','',$t):'',$types);
   if(array_intersect($types,['Organization','LocalBusiness','ProfessionalService','AccountingService','LegalService','FinancialService','RealEstateAgent','Store','Hotel','EmploymentAgency','Corporation'])){
-   $row=[];
+   $row=['types'=>$types];
    foreach(['name','legalName','description','taxID','vatID'] as $k){$v=cs_text($node[$k]??null,$k==='description'?1000:250);if($v!=='')$row[$k]=$v;}
    $email=cs_text($node['email']??null,254);if(filter_var($email,FILTER_VALIDATE_EMAIL))$row['email']=$email;
    $tel=cs_text($node['telephone']??null,40);
@@ -342,8 +342,8 @@ function cs_admin_ui(array $d,string $dir):void{
   if($edit){form_start('cs_review_results',['job'=>$job['id']]);echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
   echo '<div class="scroll"><table><thead><tr><th>Selección</th><th>Empresa</th><th>Estado</th><th>Resultados</th></tr></thead><tbody>';
   $page=max(1,(int)($_GET['corporate_page']??1));$offset=($page-1)*50;$n=0;
-  foreach($job['items'] as $id=>$item){if($filter!=='all'&&$item['state']!==$filter)continue;if($n++<$offset||$n>$offset+50)continue;echo '<tr><td>';if($edit&&in_array($item['state'],['processed','partial'],true))echo '<input type="checkbox" name="result_ids[]" value="'.h($id).'">';echo '</td><td>'.h($d['companies'][$id]['name']??$id).'</td><td>'.h($item['state']).'</td><td>';foreach($item['result']['result']['pages']??[] as $url=>$data){echo '<details><summary>'.h($url).'</summary><pre>'.h(json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre></details>';}foreach(cs_enrichment_proposals($d['companies'][$id]??[],$item) as $k=>$v)echo '<p>Propuesta '.h($k).': '.h($v['value']).'</p>';echo '</td></tr>';}
-  echo '</tbody></table></div>';if($edit){select_field('decision','Decisión',['evidence'=>'Guardar evidencias','accept'=>'Guardar evidencias y completar campos inequívocos']);echo '<label><input type="checkbox" name="confirm" value="yes" required> He revisado las empresas seleccionadas y sus datos.</label>';end_form('Aplicar resultados');} $base='?v=public_sources&amp;corporate_state='.h($filter).'&amp;corporate_page=';if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if($n>$offset+50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+  foreach($job['items'] as $id=>$item){if($filter!=='all'&&$item['state']!==$filter)continue;if($n++<$offset||$n>$offset+50)continue;echo '<tr><td>';if($edit&&in_array($item['state'],['processed','partial'],true))echo '<input type="checkbox" name="result_ids[]" value="'.h($id).'">';echo '</td><td>'.h($d['companies'][$id]['name']??$id).'</td><td>'.h($item['state']).'</td><td>';foreach($item['result']['result']['pages']??[] as $url=>$data){echo '<details><summary>'.h($url).'</summary><pre>'.h(json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre></details>';}foreach(cs_enrichment_proposals($d['companies'][$id]??[],$item) as $k=>$v)echo '<p>Propuesta '.h($k).': '.h($v['value']).'</p>';foreach(cs_site_proposals($d['companies'][$id]??[],$item) as $site)echo '<p>Posible centro: '.h($site['name']).' · '.h($site['detail']).'</p>';echo '</td></tr>';}
+  echo '</tbody></table></div>';if($edit){select_field('decision','Decisión',['evidence'=>'Guardar evidencias','accept'=>'Guardar evidencias y completar campos inequívocos','sites'=>'Incorporar centros de trabajo revisados']);echo '<label><input type="checkbox" name="confirm" value="yes" required> He revisado las empresas seleccionadas y sus datos.</label>';end_form('Aplicar resultados');} $base='?v=public_sources&amp;corporate_state='.h($filter).'&amp;corporate_page=';if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if($n>$offset+50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
  }elseif($edit){
   $eligible=cs_queue_new($d['companies'],array_keys($d['companies']))['items'];
   echo '<p>'.h(count($eligible)).' empresas compatibles. Las fichas sin web HTTPS quedan fuera de esta cola.</p>';
@@ -441,14 +441,48 @@ function cs_enrichment_proposals(array $company,array $item):array{
  }
  return $out;
 }
+/** Only explicitly typed local establishments with a matching legal identity can become site proposals. */
+function cs_site_proposals(array $company,array $item):array{
+ if(!empty($company['directory_state'])||empty($company['website'])||$company['website']!==($item['url']??null))return [];
+ $tax=cs_tax_id((string)($company['nif']??''));
+ $legal=cs_identity_key((string)($company['name']??''));
+ $catalogue=location_catalogue();$out=[];
+ foreach($item['result']['result']['pages']??[] as $url=>$page){
+  if(cs_same_host_url($item['url'],$url)===null)continue;
+  foreach($page['organizations']??[] as $org){
+   if(!array_intersect($org['types']??[],['LocalBusiness','ProfessionalService','AccountingService','LegalService','FinancialService','RealEstateAgent','Store','Hotel','EmploymentAgency']))continue;
+   $ids=[];foreach(['taxID','vatID'] as $k){$v=cs_tax_id((string)($org[$k]??''));if($v!=='')$ids[$v]=true;}
+   if($tax!==''&&$ids&&!isset($ids[$tax]))continue;
+   if(!($tax!==''&&isset($ids[$tax]))&&($legal===''||cs_identity_key((string)($org['legalName']??''))!==$legal))continue;
+   $name=cs_text($org['name']??null,250);if($name==='')continue;
+   foreach($org['addresses']??[] as $a){
+    $street=cs_text($a['streetAddress']??null,250);$local=cs_text($a['addressLocality']??null,250);$cp=cs_text($a['postalCode']??null,10);
+    $country=cs_identity_key((string)($a['addressCountry']??''));
+    if($street===''||$local===''||!preg_match('/^38[0-9]{3}$/D',$cp)||($country!==''&&!in_array($country,['es','esp','espana','spain'],true)))continue;
+    $matches=[];foreach($catalogue as $town=>$ls){$l=location_catalogue_key($local,array_keys($ls));if(isset($ls[$l])&&in_array($cp,$ls[$l],true))$matches[]=[$town,$l];}
+    if(count($matches)!==1)continue;[$town,$l]=$matches[0];
+    $detail=$street.', '.$cp.' '.$l;$duplicate=false;
+    foreach($company['sites']??[] as $site){
+     $old=location_norm((string)($site['address']??$site['detail']??''));
+     if($old!==''&&($old===location_norm($detail)||$old===location_norm($street)||str_starts_with($old,location_norm($street).' '))){$duplicate=true;break;}
+    }
+    if($duplicate)continue;
+    $key=substr(hash('sha256',location_norm($street).'|'.$cp.'|'.$town),0,24);
+    if(isset($out[$key]))continue;
+    $out[$key]=['name'=>$name,'detail'=>$detail,'address'=>$street,'municipality'=>$town,'locality'=>$l,'postal_code'=>$cp,'email'=>'','phone'=>'','web'=>$item['url'],'map'=>'','route'=>'','location_source'=>$url];
+   }
+  }
+ }
+ return $out;
+}
 function cs_review_results(array &$d,string $dir):string{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);
  if(field('confirm')!=='yes')fail('Confirme la revisión de los resultados.');
  $requested=field('job');$job=field('archived')==='yes'?cs_history_read($dir,$requested):cs_job_load($dir);if(!$job||$job['id']!==$requested)fail('La investigación ha cambiado.',409);
  $ids=$_POST['result_ids']??[];if(!is_array($ids)||count($ids)<1||count($ids)>50)fail('Seleccione entre 1 y 50 empresas.');
  foreach($ids as $id)if(!is_string($id)||!isset($job['items'][$id]))fail('Empresa no válida.');
- $mode=field('decision');if(!in_array($mode,['evidence','accept'],true))fail('Decisión no válida.');
- $linked=0;$accepted=0;
+ $mode=field('decision');if(!in_array($mode,['evidence','accept','sites'],true))fail('Decisión no válida.');
+ $linked=0;$accepted=0;$sites=0;
  foreach(array_unique($ids) as $id){
   $item=$job['items'][$id];if(!isset($d['companies'][$id])||!company_active($d,$id)||!in_array($item['state'],['processed','partial'],true))continue;
   $p=&$d['companies'][$id];if(($p['website']??'')!==$item['url']){unset($p);continue;}
@@ -461,10 +495,11 @@ function cs_review_results(array &$d,string $dir):string{
   if($mode==='accept')foreach(cs_enrichment_proposals($p,$item) as $k=>$proposal){
    $p[$k]=$proposal['value'];if(in_array($k,['municipality','locality','postal_code'],true))$locationChanged=true;$p['public_source_field_history'][]=['field'=>$k,'value'=>$proposal['value'],'reference'=>$job['id'],'url'=>$proposal['sources'][0],'sources'=>$proposal['sources'],'accepted_at'=>date(DATE_ATOM)];$accepted++;
   }
+  if($mode==='sites')foreach(cs_site_proposals($p,$item) as $sid=>$site){if(!isset($p['sites'][$sid])){$p['sites'][$sid]=$site;$sites++;}}
   if($locationChanged)$p=company_location_update($p,array_intersect_key($p,array_flip(['municipality','locality','postal_code'])));
   audit($d,'Revisión de investigación corporativa',$cid,$id);unset($p);
  }
- flash($linked.' referencias procesadas y '.$accepted.' campos completados. No se han sobrescrito datos.');return '?v=public_sources';
+ flash($linked.' referencias procesadas y '.$accepted.' campos completados y '.$sites.' centros incorporados. No se han sobrescrito datos.');return '?v=public_sources';
 }
 
 function cs_job_archive(string $dir,array $job):void{
