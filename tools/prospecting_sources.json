@@ -1,0 +1,52 @@
+{
+  "municipios": [
+    "Arona",
+    "Adeje",
+    "Guía de Isora",
+    "Santiago del Teide"
+  ],
+  "sources": [
+    {
+      "name": "BORME",
+      "url": "https://www.boe.es/datosabiertos/api/api.php",
+      "mode": "candidate_discovery",
+      "review_required": true
+    },
+    {
+      "name": "Gestores administrativos Tenerife",
+      "url": "https://gestorestenerife.org/",
+      "mode": "manual",
+      "reuse": "verify_terms"
+    },
+    {
+      "name": "Registro general de gestores",
+      "url": "https://registro.consejogestores.org/buscador",
+      "mode": "manual",
+      "reuse": "verify_terms"
+    },
+    {
+      "name": "Graduados sociales Tenerife",
+      "url": "https://www.graduadosocialtf.org/",
+      "mode": "institutional_contact_only",
+      "reuse": "directory expressly restricts reuse; no bulk extraction"
+    },
+    {
+      "name": "Economistas Tenerife",
+      "url": "https://economistas-sctenerife.es/el-colegio/censo-de-colegiados-as/",
+      "mode": "manual",
+      "reuse": "verify_terms"
+    },
+    {
+      "name": "Administradores de fincas Tenerife Sur",
+      "url": "https://caftenerife.org/info-ciudadano/tenerife-sur/",
+      "mode": "manual",
+      "reuse": "verify_terms"
+    },
+    {
+      "name": "Abogados Tenerife",
+      "url": "https://icatf.es/colegiados/buscador/",
+      "mode": "manual",
+      "reuse": "verify_terms"
+    }
+  ]
+}
