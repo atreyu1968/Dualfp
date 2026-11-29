@@ -468,43 +468,23 @@ function cs_site_proposals(array $company,array $item):array{
     }
     if($duplicate)continue;
     $key=substr(hash('sha256',location_norm($street).'|'.$cp.'|'.$town),0,24);
-    if(isset($out[$key]))continue;
-    $out[$key]=['name'=>$name,'detail'=>$detail,'address'=>$street,'municipality'=>$town,'locality'=>$l,'postal_code'=>$cp,'email'=>'','phone'=>'','web'=>$item['url'],'map'=>'','route'=>'','location_source'=>$url];
-   }
-  }
- }
- return $out;
-}
-/** Only explicitly typed local businesses with matched legal identity and verified postal data. */
-function cs_site_proposals(array $company,array $item):array{
- if(!empty($company['directory_state'])||empty($item['url'])||($company['website']??'')!==$item['url'])return [];
- $cat=location_catalogue();$names=array_filter(array_map(fn($k)=>cs_identity_key((string)($company[$k]??'')),['name','trade_name']));
- $tax=cs_tax_id((string)($company['nif']??''));$out=[];
- foreach($item['result']['result']['pages']??[] as $url=>$page){
-  if(cs_same_host_url($item['url'],$url)===null)continue;
-  foreach($page['organizations']??[] as $org){
-   if(!array_intersect($org['types']??[],['LocalBusiness','ProfessionalService','AccountingService','LegalService','FinancialService','RealEstateAgent','Store','Hotel','EmploymentAgency']))continue;
-   $ids=[];foreach(['taxID','vatID'] as $k){$v=cs_tax_id((string)($org[$k]??''));if($v!=='')$ids[$v]=true;}
-   if($tax!==''&&$ids&&!isset($ids[$tax]))continue;
-   if(!($tax!==''&&isset($ids[$tax]))&&!in_array(cs_identity_key((string)($org['legalName']??'')),$names,true))continue;
-   $label=cs_text($org['name']??null,250);if($label==='')continue;
-   foreach($org['addresses']??[] as $a){
-    $street=cs_text($a['streetAddress']??null,250);$local=cs_text($a['addressLocality']??null,250);$cp=cs_text($a['postalCode']??null,10);
-    if($street===''||$local===''||!preg_match('/^38[0-9]{3}$/D',$cp))continue;
-    $country=cs_identity_key((string)($a['addressCountry']??''));if($country!==''&&!in_array($country,['es','esp','espana','spain'],true))continue;
-    $matches=[];foreach($cat as $town=>$ls){$l=location_catalogue_key($local,array_keys($ls));if(isset($ls[$l])&&in_array($cp,$ls[$l],true))$matches[]=[$town,$l];}
-    if(count($matches)!==1)continue;[$town,$l]=$matches[0];
-    $detail=$street.', '.$cp.' '.$l;$key=substr(hash('sha256',location_norm($town.' '.$detail)),0,24);
-    $duplicate=false;foreach($company['sites']??[] as $sid=>$site){
-     if((string)$sid===$key||location_norm((string)($site['address']??$site['detail']??''))===location_norm($street)||location_norm((string)($site['detail']??''))===location_norm($detail)){$duplicate=true;break;}
+    $email=cs_text($org['email']??null,254);if(!filter_var($email,FILTER_VALIDATE_EMAIL))$email='';
+    $phone=preg_replace('/[ ().-]/','',cs_text($org['telephone']??null,40));
+    $phone=preg_match('/^(?:\+34|0034)?[6789][0-9]{8}$/D',$phone)?'+34'.substr($phone,-9):'';
+    // Organization-wide contacts are not necessarily branch contacts.
+    if(count($org['addresses']??[])!==1){$email='';$phone='';}
+    $query=rawurlencode($street.', '.$cp.' '.$l.', '.$town.', Tenerife, España');
+    if(isset($out[$key])){
+     foreach(['email'=>$email,'phone'=>$phone] as $k=>$v)if($v!==''&&$out[$key][$k]!==$v)$out[$key][$k]='';
+     continue;
     }
-    if($duplicate||isset($out[$key]))continue;
-    $out[$key]=['name'=>$label,'detail'=>$detail,'address'=>$street,'municipality'=>$town,'locality'=>$l,'postal_code'=>$cp,'web'=>$url,'location_source'=>$url,'email'=>'','phone'=>'','map'=>'','route'=>''];
+    $out[$key]=['name'=>$name,'detail'=>$detail,'address'=>$street,'municipality'=>$town,'locality'=>$l,'postal_code'=>$cp,'email'=>$email,'phone'=>$phone,'web'=>$url,'map'=>'https://www.google.com/maps/search/?api=1&query='.$query,'route'=>'https://www.google.com/maps/dir/?api=1&destination='.$query,'location_source'=>$url];
    }
   }
  }
  return $out;
 }
+
 function cs_review_results(array &$d,string $dir):string{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);
  if(field('confirm')!=='yes')fail('Confirme la revisión de los resultados.');
