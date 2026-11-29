@@ -1,0 +1,32 @@
+name: Company trash regression
+on:
+  push:
+    branches:
+      - fix/directory-trash
+  pull_request:
+    branches:
+      - main
+    paths:
+      - index.php
+      - lib.php
+      - app.js
+      - tests/company_trash_test.php
+      - .github/workflows/company-trash-check.yml
+permissions:
+  contents: read
+jobs:
+  trash-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax checks
+        run: |
+          php -l index.php
+          php -l lib.php
+          php -l panels.php
+          node --check app.js
+      - name: Regression tests
+        run: |
+          php tests/company_trash_test.php
+          php tests/directory_management_test.php
+          php tests/imports_test.php
