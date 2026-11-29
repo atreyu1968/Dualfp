@@ -1088,6 +1088,7 @@ function ga_status_action(array &$d,string $cid):string{
  ga_scope($d,$cid,$s['group']);editable($d,$cid);
  if($cid!==$d['settings']['active']||field('confirm')!=='yes'||!hash_equals(ga_student_revision($s),field('student_revision')))fail('Confirme la operación sobre la ficha vigente',409);
  ga_set_status($d,$cid,$sid,field('operation'),field('reason',1000));flash('Estado FEOE actualizado.');
+ if(field('return_student')==='yes')return (($_SESSION['role']??'')==='admin'&&field('teacher_view')!=='yes'?'?v=students&c='.rawurlencode($cid):panel_url('teacher',$cid,'students',$s['group'])).'&sid='.rawurlencode($sid);
  return panel_url('teacher',$cid,'assignments',$s['group']);
 }
 function ga_assign_revision(array $d,string $cid,string $gid):string{
@@ -1333,7 +1334,7 @@ function fc_action(string $action,array &$d):string{
   $d['feoe_calendar'][$cid]['groups'][$gid]=['week'=>$week];
   $base=$role==='admin'?$base.'&record='.rawurlencode($gid):panel_url('teacher',$cid,'home',$gid);
  }elseif($action==='fc_student'){
-  if(!at_scope($d,$cid,$sid))fail('Alumno no autorizado',403);$day=field('day');if(!cv_date($day)|| (field('remove')!=='yes'&&!fc_period_valid($cid,$day,$day)))fail('Fecha fuera del curso académico');$old=$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null;
+  if(!at_scope($d,$cid,$sid)||ga_withdrawn($d['students'][$cid][$sid]??[]))fail('Alumno no autorizado o con renuncia FEOE',403);$day=field('day');if(!cv_date($day)|| (field('remove')!=='yes'&&!fc_period_valid($cid,$day,$day)))fail('Fecha fuera del curso académico');$old=$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]??null;
   if(field('remove')==='yes')unset($d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]);else{$reason=field('reason',300);$minutes=integer('minutes',720);if(!$reason)fail('Indique motivo de la excepción');if($minutes&&isset($d['feoe_calendar'][$cid]['closed_days'][$day]))fail('Día no lectivo del centro',409);$d['feoe_calendar'][$cid]['students'][$sid]['days'][$day]=['minutes'=>$minutes,'reason'=>$reason];}
   $base=$role==='admin'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($d['students'][$cid][$sid]['group']).'&student='.rawurlencode($sid):panel_url('teacher',$cid,'students',$d['students'][$cid][$sid]['group']).'&sid='.rawurlencode($sid);
  }else fail('Acción inválida',404);
@@ -1351,7 +1352,7 @@ function fc_group_ui(array $d,string $cid,string $gid,bool $ed):void{
  if($ed&&$cid===$d['settings']['active']){form_start('fc_group',['c'=>$cid,'g'=>$gid]);echo '<div class="fields">';foreach(['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as $i=>$name)input('w'.($i+1),$name,(int)($week[$i+1]??0),'number',true);echo '</div>';end_form('Guardar planificación semanal');}else foreach($week as $i=>$m)echo '<p>'.h(['','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][$i].': '.$m.' min').'</p>';echo '</section>';
 }
 function fc_student_ui(array $d,string $cid,string $sid,bool $ed):void{
- if(!fc_read_scope($d,$cid,$sid))return;$days=fc_dates($d,$cid,$sid);$st=$d['students'][$cid][$sid];$rows=$d['attendance'][$cid][$sid]??[];
+ if(!fc_read_scope($d,$cid,$sid))return;$days=fc_dates($d,$cid,$sid);$st=$d['students'][$cid][$sid];$rows=$d['attendance'][$cid][$sid]??[];if(ga_withdrawn($st)){$ed=false;echo '<p class="notice">Calendario suspendido por renuncia FEOE. Se conservan las horas y los registros históricos.</p>';}
  echo '<section class="card"><h3>Calendario individual FEOE</h3><p>'.h(count($days).' jornadas · '.number_format(array_sum($days)/60,2,',','.').' horas programadas').'</p>';
  if(!fc_read_scope($d,$cid,$sid))return;if(!$days)echo '<p class="notice">Sin jornadas planificadas. El centro debe configurar el periodo y la semana de FEOE.</p>';fc_pattern_ui($d,$cid,$sid,$ed);fc_month_ui($d,$cid,$sid,$days);$reportMonths=[];foreach(array_unique(array_merge(array_keys($days),array_keys($rows))) as $date)if(isset($days[$date])||fc_record_visible($st,$rows[$date]??[]))$reportMonths[substr($date,0,7)]=true;ksort($reportMonths);if($reportMonths){echo '<details><summary>Partes mensuales de asistencia</summary>';foreach(array_keys($reportMonths) as $month){$query='&c='.rawurlencode($cid).'&student='.rawurlencode($sid).'&month='.rawurlencode($month);echo '<p>'.h($month).' <a class="button secondary" href="'.h('?v=fc_export'.$query).'">CSV</a> <a class="button secondary" target="_blank" rel="noopener noreferrer" href="'.h('?v=fc_print'.$query).'">Imprimir / PDF</a></p>';}echo '</details>';}
  echo '<div class="scroll"><table><thead><tr><th>Fecha</th><th>Minutos previstos</th><th>Asistencia</th></tr></thead><tbody>';
@@ -1477,18 +1478,18 @@ function fc_group_rows(array $d,string $cid,string $gid,string $today):array{
  $rows=[];foreach($d['students'][$cid]??[] as $sid=>$st){if(($st['group']??'')!==$gid||trim((string)($st['name']??''))==='')continue;
  $sum=fc_summary($d,$cid,(string)$sid,$today);$lid=(string)($st['company']??'');$assigned=$lid!==''&&isset($d['links'][$cid][$lid]);$recoveries=0;
  foreach($d['feoe_recovery'][$cid][$sid]??[] as $r)if(($r['state']??'')==='Pendiente'&&fc_recovery_current($st,$r))$recoveries++;
- $rows[(string)$sid]=array_merge($sum,['name'=>$st['name'],'company'=>$assigned?($d['companies'][master_id($lid)]['name']??$lid):'Sin asignar','assigned'=>$assigned,'recoveries'=>$recoveries,'group'=>$gid,'overdue'=>count(fc_pending_days($d,$cid,(string)$sid,$today))]);
+ $rows[(string)$sid]=array_merge($sum,['name'=>$st['name'],'company'=>ga_withdrawn($st)?'Renuncia FEOE':($assigned?($d['companies'][master_id($lid)]['name']??$lid):'Sin asignar'),'withdrawn'=>ga_withdrawn($st),'assigned'=>$assigned,'recoveries'=>$recoveries,'group'=>$gid,'overdue'=>count(fc_pending_days($d,$cid,(string)$sid,$today))]);
  }uasort($rows,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));return $rows;
 }
 function fc_group_filter(array $r,string $filter):bool{
- return match($filter){'unassigned'=>!$r['assigned'],'unplanned'=>$r['assigned']&&$r['planned']===0,'pending'=>$r['assigned']&&$r['overdue']>0,'absence'=>$r['assigned']&&$r['absent']>0,'risk'=>$r['assigned']&&$r['target']>0&&$r['risk']>0,'recovery'=>$r['recoveries']>0,'outside'=>$r['outside']>0,'complete'=>$r['assigned']&&$r['target']>0&&$r['reviewed']>=$r['target'],default=>true};
+ return match($filter){'withdrawn'=>!empty($r['withdrawn']),'unassigned'=>!$r['assigned']&&empty($r['withdrawn']),'unplanned'=>$r['assigned']&&$r['planned']===0,'pending'=>$r['assigned']&&$r['overdue']>0,'absence'=>$r['assigned']&&$r['absent']>0,'risk'=>$r['assigned']&&$r['target']>0&&$r['risk']>0,'recovery'=>$r['recoveries']>0,'outside'=>$r['outside']>0,'complete'=>$r['assigned']&&$r['target']>0&&$r['reviewed']>=$r['target'],default=>true};
 }
 function fc_group_dashboard(array $d,string $cid,string $gid):void{
  if(!fc_group_scope($d,$cid,$gid))fail('Grupo no autorizado',403);
- $role=$_SESSION['role']??'';$all=fc_group_rows($d,$cid,$gid,date('Y-m-d'));$filters=['all'=>'Todo el alumnado','unassigned'=>'Sin empresa','unplanned'=>'Sin calendario','pending'=>'Jornadas vencidas sin registrar','absence'=>'Ausencia o asistencia parcial','risk'=>'Riesgo de no alcanzar horas','recovery'=>'Recuperaciones pendientes','outside'=>'Horas fuera del calendario','complete'=>'Objetivo revisado cumplido'];
+ $role=$_SESSION['role']??'';$all=fc_group_rows($d,$cid,$gid,date('Y-m-d'));$filters=['all'=>'Todo el alumnado','withdrawn'=>'Renuncias FEOE','unassigned'=>'Sin empresa','unplanned'=>'Sin calendario','pending'=>'Jornadas vencidas sin registrar','absence'=>'Ausencia o asistencia parcial','risk'=>'Riesgo de no alcanzar horas','recovery'=>'Recuperaciones pendientes','outside'=>'Horas fuera del calendario','complete'=>'Objetivo revisado cumplido'];
  $filter=(string)($_GET['fc_filter']??'all');if(!isset($filters[$filter]))$filter='all';$base=$role==='admin'&&($_GET['v']??'')==='attendance'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($gid):panel_url('teacher',$cid,'attendance',$gid);
  echo '<section class="card"><h2>Asistencia colectiva FEOE · '.h($d['courses'][$cid]['groups'][$gid]['name']).'</h2><p>Seguimiento de asistencia y horas; no constituye evaluación académica. Solo alumnado con nombre registrado.</p><div class="metrics">';
- foreach(['all','unassigned','unplanned','pending','risk','recovery','complete'] as $k){$n=count(array_filter($all,fn($r)=>fc_group_filter($r,$k)));echo '<a href="'.h($base.'&fc_filter='.$k).'">';panel_metric($filters[$k],$n);echo '</a>';}echo '</div><div class="actions">';
+ foreach(['all','withdrawn','unassigned','unplanned','pending','risk','recovery','complete'] as $k){$n=count(array_filter($all,fn($r)=>fc_group_filter($r,$k)));echo '<a href="'.h($base.'&fc_filter='.$k).'">';panel_metric($filters[$k],$n);echo '</a>';}echo '</div><div class="actions">';
  foreach($filters as $k=>$label)echo '<a class="button '.($k===$filter?'':'secondary').'" href="'.h($base.'&fc_filter='.$k).'">'.h($label).'</a>';
  echo '</div><p><a class="button secondary" href="'.h('?v=fc_group_export&c='.rawurlencode($cid).'&g='.rawurlencode($gid).'&fc_filter='.rawurlencode($filter)).'">Descargar resumen CSV</a></p><div class="scroll"><table><thead><tr><th>Alumno/a</th><th>Empresa</th><th>Objetivo</th><th>Programadas</th><th>Realizadas</th><th>Revisadas</th><th>Tiempo no realizado</th><th>Sin registrar (jornadas)</th><th>Desviación estimada</th><th>Recuperaciones pendientes</th><th>Acción</th></tr></thead><tbody>';
  foreach($all as $sid=>$r){if(!fc_group_filter($r,$filter))continue;$url=$role==='admin'?'?v=attendance&c='.rawurlencode($cid).'&g='.rawurlencode($gid).'&student='.rawurlencode($sid):panel_url('teacher',$cid,'students',$gid).'&sid='.rawurlencode($sid);
@@ -1599,7 +1600,7 @@ function group_link_withdraw(array &$d,string $cid,string $lid,array $l):void{
 function fc_pattern_action(array &$d):string{
  $cid=field('c');$sid=field('student');$role=$_SESSION['role']??'';
  if(!in_array($role,['admin','tutor'],true)||$cid!==$d['settings']['active']||!at_scope($d,$cid,$sid))fail('Calendario no autorizado',403);editable($d,$cid);
- $st=$d['students'][$cid][$sid];$gid=$st['group'];$old=$d['feoe_calendar'][$cid]['students'][$sid]['pattern']??null;$note=field('reason',300);if(!$note)fail('Documente el motivo del cambio');
+ $st=$d['students'][$cid][$sid];if(ga_withdrawn($st))fail('Reactive al alumno antes de modificar su planificación',409);$gid=$st['group'];$old=$d['feoe_calendar'][$cid]['students'][$sid]['pattern']??null;$note=field('reason',300);if(!$note)fail('Documente el motivo del cambio');
  $new=null;
  if(field('remove')!=='yes'){
  $start=field('start');$end=field('end');$week=[];if(!fc_period_valid($cid,$start,$end))fail('Indique fechas válidas dentro del curso académico');
@@ -1870,7 +1871,7 @@ function fc_plan_url(string $cid,string $gid):string{
  return ($_SESSION['role']??'')==='admin'?'?v=calendar_planning&c='.rawurlencode($cid).'&g='.rawurlencode($gid):panel_url('teacher',$cid,'planning',$gid);
 }
 function fc_plan_students(array $d,string $cid,string $gid):array{
- return array_filter($d['students'][$cid]??[],fn($s)=>($s['group']??'')===$gid&&trim((string)($s['name']??''))!=='');
+ return array_filter($d['students'][$cid]??[],fn($s)=>($s['group']??'')===$gid&&!ga_withdrawn($s)&&trim((string)($s['name']??''))!=='');
 }
 function fc_plan_revision(array $d,string $cid,string $gid,array $ids):string{
  $rows=[];foreach($ids as $sid)$rows[$sid]=[$d['students'][$cid][$sid]??null,$d['feoe_calendar'][$cid]['students'][$sid]??null,$d['attendance'][$cid][$sid]??null,$d['feoe_recovery'][$cid][$sid]??null];
