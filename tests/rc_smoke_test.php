@@ -259,3 +259,11 @@ rc_check(!aq_review_due($full,['snapshot'=>aq_snapshot($full),'state'=>'Revisada
 $badloc=aq_new_location(['name'=>'Empresa','zone'=>'Referencia libre','municipality'=>'Inventado','locality'=>'Inventado','postal_code'=>'12345']);
 rc_check(!isset($badloc['municipality'],$badloc['postal_code'])&&$badloc['zone']==='Referencia libre','Prospección no introduce ubicación estructurada no reconocida');
 rc_check(!aw_url('https://usuario@example.invalid/fuente'),'Rechaza fuentes con credenciales');
+
+$postal=tempnam(sys_get_temp_dir(),'postal-fixture-');
+file_put_contents($postal,"codigo_postal,municipio_nombre,entidad_singular_nombre,nucleo_nombre\n38650,Arona,Cristianos (Los),Los Cristianos\n38660,Arona,Américas (Las),Las Américas\n");
+$cat=location_catalogue_read($postal);unlink($postal);
+rc_check(($cat['Arona']['Los Cristianos']??[])===['38650']&&!isset($cat['Arona']['Los Cristianos ']),'Catálogo limpia espacio residual tras invertir artículo');
+rc_check(location_canonical(['municipality'=>'ARONA','locality'=>'Los Cristianos ','postal_code'=>'38650'],$cat)===['municipality'=>'Arona','locality'=>'Los Cristianos','postal_code'=>'38650'],'Normalización de ubicación reconoce selección anterior');
+rc_check(location_canonical(['municipality'=>'Arona','locality'=>'Cristianos (Los)','postal_code'=>'38650'],$cat)['locality']==='Los Cristianos','Alias con artículo al final');
+rc_check(location_canonical(['municipality'=>'Arona','locality'=>'Alcalá','postal_code'=>'38650'],$cat)['locality']==='Alcalá','No inventa correspondencia para localidad ajena');

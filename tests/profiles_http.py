@@ -262,6 +262,16 @@ with tempfile.TemporaryDirectory() as td:
    d=db();check(d['companies'][e1]['website']=='https://example.invalid' and d['companies'][e1]['phone']=='922111111','solo campo ausente aprobado se incorpora')
    check(d['directory_verification'][e1]['website']['source']=='https://example.invalid/company','fuente por campo conservada')
    check(d['directory_quality'][e1]['state']=='Pendiente de revisión' and 'website' not in d['directory_quality'][e1]['patch'],'aprobación parcial conserva propuestas restantes')
+   # Regression: postal catalogue with trailing space after reversing article.
+   (work/'postal-tenerife.csv').write_text('codigo_postal,municipio_nombre,entidad_singular_nombre,nucleo_nombre\n38650,Arona,Cristianos (Los),Los Cristianos\n38686,Guía de Isora,Alcalá,Alcalá\n',encoding='utf-8')
+   d=db();ent=d['companies'][e1]
+   fields={k:ent.get(k,'') for k in ['name','trade_name','nif','sector','emails','phone','contact','address','website']}
+   fields.update(c=c,e=e1,kind=ent.get('kind','Empresa'),municipality='Arona',locality='Los Cristianos ',postal_code='38650')
+   post(a,'profile',**fields)
+   ent=db()['companies'][e1];check(ent['municipality']=='Arona' and ent['locality']=='Los Cristianos' and ent['postal_code']=='38650','guardar localidad con artículo y espacio residual')
+   fields['locality']='Alcalá';post(a,'profile',expect=400,**fields)
+   check(db()['companies'][e1]['locality']=='Los Cristianos','ubicación incompatible no se guarda')
+   (work/'postal-tenerife.csv').unlink()
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))

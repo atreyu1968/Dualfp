@@ -217,19 +217,41 @@ function active_company_links(array $d,string $cid):array {return array_filter($
 function course_company_profile(array $d,string $cid,string $id,array $link):array{return !empty($d['courses'][$cid]['closed'])&&is_array($link['snapshot']??null)?$link['snapshot']:company($d,$id);}
 
 /** Local postal catalogue, derived from INE electoral street directory. */
+function location_clean_label(string $value):string{
+ $value=trim(preg_replace('/[\p{Z}\s]+/u',' ',$value)??$value);
+ $value=preg_replace('/^(.+?)\s*\((El|La|Los|Las)\)$/iu','$2 $1',$value)??$value;
+ $value=preg_replace('/^(.+?),\s*(El|La|Los|Las)$/iu','$2 $1',$value)??$value;
+ return trim($value);
+}
 function location_catalogue():array{
- static $catalogue=null;if($catalogue!==null)return $catalogue;$catalogue=[];
- $municipalities=[];foreach(location_municipalities() as $m)$municipalities[location_norm($m)]=$m;
- $file=__DIR__.'/postal-tenerife.csv';if(!is_readable($file))return $catalogue;
+ static $catalogue=null;if($catalogue!==null)return $catalogue;
+ return $catalogue=location_catalogue_read(__DIR__.'/postal-tenerife.csv');
+}
+function location_catalogue_read(string $file):array{
+ $catalogue=[];$municipalities=[];foreach(location_municipalities() as $m)$municipalities[location_norm($m)]=$m;
+ if(!is_readable($file))return $catalogue;
  $fp=fopen($file,'rb');if(!$fp)return $catalogue;
  $header=fgetcsv($fp,0,',','"','');if(!$header){fclose($fp);return $catalogue;}$header[0]=preg_replace('/^\xEF\xBB\xBF/','',$header[0]);
  $idx=array_flip($header);foreach(['codigo_postal','municipio_nombre','entidad_singular_nombre','nucleo_nombre'] as $k)if(!isset($idx[$k])){fclose($fp);return $catalogue;}
- while(($r=fgetcsv($fp,0,',','"',''))!==false){$cp=$r[$idx['codigo_postal']]??'';if(!preg_match('/^38[0-9]{3}$/D',$cp))continue;$raw=trim($r[$idx['municipio_nombre']]??'');$raw=preg_replace('/^(.+),\s*(El|La|Los|Las)$/iu','$2 $1',$raw);$raw=preg_replace('/^(.+)\s*\((El|La|Los|Las)\)$/iu','$2 $1',$raw);$m=$municipalities[location_norm($raw)]??'';if(!$m)continue;
- foreach(['entidad_singular_nombre','nucleo_nombre'] as $k){$l=trim($r[$idx[$k]]??'');if(!$l||location_norm($l)==='diseminado')continue;$l=preg_replace('/^(.+)\s*\((El|La|Los|Las)\)$/iu','$2 $1',$l);$l=preg_replace('/^(.+),\s*(El|La|Los|Las)$/iu','$2 $1',$l);$catalogue[$m][$l][$cp]=$cp;}}
+ while(($r=fgetcsv($fp,0,',','"',''))!==false){$cp=$r[$idx['codigo_postal']]??'';if(!preg_match('/^38[0-9]{3}$/D',$cp))continue;$raw=location_clean_label($r[$idx['municipio_nombre']]??'');$m=$municipalities[location_norm($raw)]??'';if(!$m)continue;
+ foreach(['entidad_singular_nombre','nucleo_nombre'] as $k){$l=location_clean_label($r[$idx[$k]]??'');if(!$l||location_norm($l)==='diseminado')continue;$catalogue[$m][$l][$cp]=$cp;}}
  fclose($fp);foreach($catalogue as &$locs){ksort($locs,SORT_NATURAL|SORT_FLAG_CASE);foreach($locs as &$codes){sort($codes,SORT_STRING);}unset($codes);}unset($locs);return $catalogue;
 }
+/* Resolve only exact or unambiguous normalized matches, never guess a different locality. */
+function location_catalogue_key(string $value,array $keys):string{
+ if($value==='')return '';
+ if(in_array($value,$keys,true))return $value;
+ $norm=location_norm(location_clean_label($value));if($norm==='')return $value;
+ $matches=array_values(array_filter($keys,fn($k)=>location_norm(location_clean_label((string)$k))===$norm));
+ return count($matches)===1?(string)$matches[0]:$value;
+}
+function location_canonical(array $v,array $cat):array{
+ $m=location_catalogue_key((string)($v['municipality']??''),location_municipalities());
+ $l=location_catalogue_key((string)($v['locality']??''),array_keys($cat[$m]??[]));
+ return ['municipality'=>$m,'locality'=>$l,'postal_code'=>trim((string)($v['postal_code']??''))];
+}
 function location_fields(array $record):void{
- $cat=location_catalogue();$m=(string)($record['municipality']??'');$l=(string)($record['locality']??'');$p=(string)($record['postal_code']??'');
+ $cat=location_catalogue();$v=location_canonical($record,$cat);$m=$v['municipality'];$l=$v['locality'];$p=$v['postal_code'];
  if(!$cat){echo '<small>Catálogo postal no instalado: datos pendientes de validación.</small>';foreach(['municipality'=>'Municipio','locality'=>'Localidad','postal_code'=>'Código postal'] as $k=>$label)input($k,$label,$record[$k]??'');return;}
  echo '<div class="location-cascade" data-catalogue="'.h(json_encode($cat,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'"><div class="fields">';
  $ms=[''=>'Seleccione municipio']+array_combine(location_municipalities(),location_municipalities());if($m&&!isset($ms[$m]))$ms[$m]=$m.' (dato anterior)';
@@ -239,16 +261,17 @@ function location_fields(array $record):void{
  echo '</div><small>Seleccione municipio, localidad y código postal. Los datos anteriores no reconocidos se conservan hasta que los corrija.</small></div>';
 }
 function location_validate(array $new,array $old=[]):void{
- $m=$new['municipality']??'';$l=$new['locality']??'';$p=$new['postal_code']??'';
+ $cat=location_catalogue();$new=location_canonical($new,$cat);$old=location_canonical($old,$cat);
+ $m=$new['municipality'];$l=$new['locality'];$p=$new['postal_code'];
  if($p!==''&&!preg_match('/^[0-9]{5}$/D',$p))fail('Código postal: cinco dígitos');
- if($m===($old['municipality']??'')&&$l===($old['locality']??'')&&$p===($old['postal_code']??''))return;
- $cat=location_catalogue();if(!$cat)return;
+ if($new===$old)return;
+ if(!$cat)return;
  if(!$m&&($l||$p))fail('Seleccione primero el municipio');if($m&&!in_array($m,location_municipalities(),true))fail('Municipio no reconocido');
- if($l&&!isset($cat[$m][$l]))fail('Localidad no asociada al municipio seleccionado');
- if($p&&(!$l||!in_array($p,$cat[$m][$l]??[],true)))fail('Código postal no asociado a la localidad seleccionada');
+ if($l&&!isset($cat[$m][$l]))fail('La localidad «'.$l.'» no figura en el municipio «'.$m.'» del catálogo postal. Revise la selección.');
+ if($p&&(!$l||!in_array($p,$cat[$m][$l]??[],true)))fail('El código postal '.$p.' no figura para «'.$l.'» en «'.$m.'». Revise la selección.');
 }
 function location_post(array $old=[]):array{
- $v=[];foreach(['municipality','locality','postal_code'] as $k)$v[$k]=array_key_exists($k,$_POST)?field($k,100):($old[$k]??'');location_validate($v,$old);return $v;
+ $v=[];foreach(['municipality','locality','postal_code'] as $k)$v[$k]=array_key_exists($k,$_POST)?field($k,100):($old[$k]??'');$v=location_canonical($v,location_catalogue());location_validate($v,$old);return $v;
 }
 
 /* Keep legal identity in legacy name; trade name is optional and never inferred. */
@@ -364,7 +387,7 @@ function company_location_update(array $e,array $v):array{
 }
 function company_location_fields(array $e):void{
  echo '<h3>Ubicación y dirección</h3><div class="fields">';input('address','Dirección postal',$e['address']??'');echo '</div>';
- if(empty($e['municipality'])&&empty($e['locality'])){echo '<div class="fields">';input('zone','Referencia anterior / localidad sin clasificar',$e['zone']??'');echo '</div><small>Solo si todavía no se conoce el municipio o la localidad exacta. La ubicación estructurada tendrá prioridad.</small>';}
+ if(empty($e['municipality'])&&empty($e['locality'])){echo '<details class="legacy-zone"><summary>Referencia de ubicación sin clasificar (opcional)</summary>';input('zone','Referencia libre',$e['zone']??'');echo '<small>Solo si no se conoce la ubicación exacta. La ubicación estructurada tendrá prioridad.</small></details>';}
  else{if(!empty($e['zone'])&&location_norm($e['zone'])!==location_norm(company_zone_label($e))&&!in_array(location_norm($e['zone']),[location_norm((string)($e['municipality']??'')),location_norm((string)($e['locality']??''))],true))echo '<p class="notice">Referencia anterior pendiente de conciliar: '.h($e['zone']).'</p>';}
  location_fields($e);
  if(!empty($e['location_legacy']))echo '<details><summary>Referencias históricas de ubicación</summary><p>'.h(implode(' · ',(array)$e['location_legacy'])).'</p></details>';
