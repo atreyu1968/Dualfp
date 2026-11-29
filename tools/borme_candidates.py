@@ -43,16 +43,18 @@ def extract(html, ident, day, source=None, is_text=False):
         parser.feed(html)
         plain = " ".join(parser.parts)
     plain = re.sub(r"\s+", " ", plain)
-    blocks = re.split(r"\b(\d{4,8})\s*[-–]\s*", plain)
+    blocks = re.split(r"\b(\d{4,8})\s*[-–]\s*(?=.{2,220}?\s*\(R\.\s*M\.)", plain)
     for i in range(1, len(blocks)-1, 2):
         number, body = blocks[i:i+2]
-        name = re.match(r"(.{2,220}?)\s*\(R\.M\.", body, re.I)
+        name = re.match(r"(.{2,220}?)\s*\(R\.\s*M\.", body, re.I)
         if not name:
+            continue
+        if re.search(r"\b(?:Disolución|Extinción)\.",body,re.I):
             continue
         address = re.search(r"(?:Cambio de domicilio social\.|Domicilio:)\s*(.{1,350}?)\s*\(("+"|".join(MUNICIPIOS)+r")\)", body, re.I)
         if not address:
             continue
-        yield {"denominacion":name.group(1).strip(), "domicilio_social":address.group(1).strip(), "municipio":address.group(2).upper(), "publicacion":day, "referencia":ident+":"+number, "fuente":source or BASE+"/diario_borme/txt.php?id="+ident, "estado":"pendiente_revision", "centro_trabajo_confirmado":False}
+        yield {"denominacion":name.group(1).strip(), "domicilio_social":address.group(1).strip(), "municipio":address.group(2).upper(), "publicacion":day, "referencia":ident+":"+number, "fuente":source or BASE+"/diario_borme/txt.php?id="+ident, "estado":"pendiente_revision", "centro_trabajo_confirmado":False, "actividad_actual_confirmada":False, "acto":"cambio_domicilio" if re.search(r"Cambio de domicilio social\.",body,re.I) else "domicilio_publicado"}
 def pdf_text(ident, day):
     url = BASE + "/borme/dias/" + day.strftime("%Y/%m/%d") + "/pdfs/" + ident + ".pdf"
     raw = get(url, "application/pdf", binary=True)
