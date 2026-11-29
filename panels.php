@@ -1981,6 +1981,10 @@ function aq_blank($v):bool{return !is_string($v)||in_array(location_norm($v),[''
 function aq_missing(array $e):array{
  $out=[];foreach(aq_fields() as $k=>$label)if(aq_blank($e[$k]??''))$out[$k]=$label;return $out;
 }
+function aq_basic_missing(array $e):array{return array_diff_key(aq_missing($e),['trade_name'=>1,'nif'=>1]);}
+function aq_review_due(array $e,array $r):bool{
+ return (bool)aq_missing($e)&&(!$r||($r['snapshot']??'')!==aq_snapshot($e)||($r['state']??'')==='Ficha modificada');
+}
 function aq_snapshot(array $e):string{
  return hash('sha256',json_encode(array_intersect_key($e,aq_fields()+['name'=>1,'zone'=>1,'directory_state'=>1,'location_legacy'=>1]),JSON_THROW_ON_ERROR));
 }
@@ -2035,9 +2039,9 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];if(($p['provider']??'')!=='openai'||empty($p['secret']))aq_json(['error'=>'Configure una clave personal OpenAI y un modelo con búsqueda web'],409);
  $old=$d['companies'][$mid];$prior=$d['directory_quality'][$mid]??[];$snapshot=aq_snapshot($old);
  if(($prior['state']??'')==='Consultando'&&time()-($prior['started']??0)<180)aq_json(['error'=>'Existe una consulta en curso o sin confirmar. No repita la solicitud.'],409);
- if(time()-(int)($p['last_request']??0)<15)aq_json(['error'=>'Intervalo mínimo de 15 segundos entre consultas.'],429);
  if(($prior['state']??'')==='Pendiente de revisión'&&($prior['snapshot']??'')===$snapshot)aq_json(['state'=>'Pendiente de revisión','fields'=>count($prior['patch']??[]),'skipped'=>true]);
  if(!aq_missing($old))aq_json(['state'=>'Completa','fields'=>0,'skipped'=>true]);
+ if(time()-(int)($p['last_request']??0)<15)aq_json(['error'=>'Intervalo mínimo de 15 segundos entre consultas.'],429);
  $token=uid();$d['ai_profiles'][$owner]['last_request']=time();$d['directory_quality'][$mid]=['state'=>'Consultando','started'=>time(),'attempt'=>$token,'snapshot'=>$snapshot,'owner'=>$owner];save_db($dir,$d);
  // Do not block unrelated application requests or the worker while awaiting the remote API.
  flock($lock,LOCK_UN);
@@ -2070,11 +2074,11 @@ function aq_action(string $action,array &$d):string{
  $others=$d['companies'];unset($others[$mid]);$idx=imp_index($others);if(array_diff(imp_matches($idx,$new),imp_matches($idx,$old)))fail('Los datos crearían una nueva coincidencia con otra empresa. Revise manualmente.',409);
  $d['companies'][$mid]=$new;$d['directory_changes'][$mid][]=['actor'=>ai_owner(),'at'=>date(DATE_ATOM),'before'=>array_intersect_key($old,$patch),'after'=>$patch,'source'=>$r['source'],'type'=>'Enriquecimiento de datos ausentes'];
  foreach($patch as $k=>$v)$d['directory_verification'][$mid][$k]=['source'=>$r['source'],'at'=>date(DATE_ATOM),'actor'=>ai_owner()];
- $d['directory_quality'][$mid]['state']='Revisada';$d['directory_quality'][$mid]['applied']=array_keys($patch);audit($d,'Enriquecimiento empresarial revisado',$cid,$mid);flash('Campos ausentes aprobados incorporados. No se modifican permisos de comunicación ni plazas.');return $back;
+ $d['directory_quality'][$mid]['state']='Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['applied']=array_keys($patch);audit($d,'Enriquecimiento empresarial revisado',$cid,$mid);flash('Campos ausentes aprobados incorporados. No se modifican permisos de comunicación ni plazas.');return $back;
 }
 function aq_review_ui(array $d,string $mid,bool $list=false):void{
  $e=$d['companies'][$mid];$r=$d['directory_quality'][$mid]??[];$missing=aq_missing($e);
- echo '<p>'.h($missing?'Pendientes: '.implode(', ',$missing):'Sin campos básicos ausentes').'</p>';
+ $basic=aq_basic_missing($e);$optional=array_intersect_key($missing,['trade_name'=>1,'nif'=>1]);echo '<p>'.h($basic?'Datos básicos pendientes: '.implode(', ',$basic):'Sin campos básicos ausentes').'</p>';if($optional)echo '<p class="muted">'.h('Datos adicionales si constan: '.implode(', ',$optional)).'</p>';
  if(!$r)return;echo '<p><strong>'.h($r['state']).'</strong> · '.h(!empty($r['at'])?date('d/m/Y H:i',$r['at']):'En curso / sin confirmar').'</p>';
  if(!empty($r['note']))echo '<p>'.h($r['note']).'</p>';
  if(($r['state']??'')!=='Pendiente de revisión')return;
@@ -2082,24 +2086,25 @@ function aq_review_ui(array $d,string $mid,bool $list=false):void{
  location_anchor($r['source'],'Comprobar fuente');
  form_start('aq_apply',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);echo '<div class="scroll"><table><thead><tr><th>Campo ausente</th><th>Propuesta</th><th>Aprobar</th></tr></thead><tbody>';
  foreach($r['patch'] as $k=>$v)echo '<tr><td>'.h(aq_fields()[$k]).'</td><td>'.h($v).'</td><td><input type="checkbox" name="fields[]" value="'.h($k).'" aria-label="Aprobar '.h(aq_fields()[$k]).'"></td></tr>';
- echo '</tbody></table></div><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
+ echo '</tbody></table></div><p>Seleccione conjuntamente los campos de ubicación que dependan entre sí. No se puede guardar un código postal sin su municipio y localidad válidos.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
 }
 function aq_controls(array $d):void{
  $p=$d['ai_profiles'][ai_owner()]??[];
  if(($p['provider']??'')!=='openai'||empty($p['secret'])){echo '<p class="notice">Configure su clave personal OpenAI en <a href="?v=assistant">Mi asistente de IA</a>.</p>';return;}
- echo '<label class="check"><input type="checkbox" data-aq-consent> Autorizo una consulta de API por ficha seleccionada y su coste. Solo datos empresariales públicos.</label><div class="actions"><button type="button" data-aq-start>Analizar fichas seleccionadas</button><button type="button" class="secondary" data-aq-stop disabled>Detener después de la consulta actual</button></div><div data-aq-progress hidden><progress value="0" max="1"></progress><p data-aq-status role="status" aria-live="polite"></p><p data-aq-time></p></div><p>Máximo 20 fichas por lote. Una consulta cada vez; las propuestas se guardan aunque se cierre la pantalla. No se repiten automáticamente errores ni consultas sin confirmar.</p>';
+ echo '<label class="check"><input type="checkbox" data-aq-consent> Autorizo una consulta de API por ficha seleccionada y su coste. Solo datos empresariales públicos.</label><div class="actions"><button type="button" data-aq-start>Analizar fichas seleccionadas</button><button type="button" class="secondary" data-aq-stop disabled>Detener después de la consulta actual</button></div><div data-aq-progress hidden><progress value="0" max="1"></progress><p data-aq-status role="status" aria-live="polite"></p><p data-aq-time></p></div><p>Máximo 20 fichas por lote. Una consulta cada vez; las propuestas ya recibidas quedan guardadas. Si cierra la pantalla no se iniciarán las consultas restantes. No se repiten automáticamente errores ni consultas sin confirmar.</p>';
 }
 function aq_company_panel(array $d,string $mid):void{
  require_admin();echo '<section class="card"><h2>Calidad y enriquecimiento inteligente de la ficha</h2><p>Busca información pública para completar campos ausentes, sin sobrescribir datos existentes.</p>';
  echo '<div data-aq-root data-csrf="'.h($_SESSION['csrf']).'"><input type="checkbox" data-aq-item value="'.h($mid).'" data-name="'.h($d['companies'][$mid]['name']).'" checked hidden>';aq_controls($d);echo '</div>';aq_review_ui($d,$mid);echo '<p><a href="?v=directory_quality">Revisar el directorio por lotes</a></p></section>';
 }
 function aq_ui(array $d):void{
- require_admin();$cid=$d['settings']['active'];$filter=(string)($_GET['filter']??'missing');if(!in_array($filter,['missing','pending','all'],true))$filter='missing';$page=max(1,(int)($_GET['page']??1));
- $all=[];$incomplete=0;$pending=0;$complete=0;foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;$m=aq_missing($e);$r=$d['directory_quality'][$mid]??[];$isPending=($r['state']??'')==='Pendiente de revisión';if($m)$incomplete++;else $complete++;if($isPending)$pending++;if($filter==='all'||($filter==='missing'&&$m)||($filter==='pending'&&$isPending))$all[$mid]=$e;}
+ require_admin();$cid=$d['settings']['active'];$filter=(string)($_GET['filter']??'unreviewed');if(!in_array($filter,['unreviewed','missing','pending','all'],true))$filter='unreviewed';$page=max(1,(int)($_GET['page']??1));
+ $all=[];$incomplete=0;$pending=0;$complete=0;$due=0;foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;$m=aq_basic_missing($e);$r=$d['directory_quality'][$mid]??[];$isPending=($r['state']??'')==='Pendiente de revisión';$needs=aq_review_due($e,$r);if($m)$incomplete++;else $complete++;if($isPending)$pending++;if($needs)$due++;if($filter==='all'||($filter==='unreviewed'&&$needs)||($filter==='missing'&&aq_missing($e))||($filter==='pending'&&$isPending))$all[$mid]=$e;}
  uasort($all,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));$pages=max(1,(int)ceil(count($all)/30));$page=min($page,$pages);
- echo '<div class="workspace"><h1>Revisión inteligente de fichas empresariales</h1><p>Directorio general, no limitado a las empresas con plazas. Se identifican campos ausentes sin coste; solo se consulta Internet al autorizar un lote. No se fusionan ni eliminan empresas.</p><div class="metrics">';panel_metric('Fichas incompletas',$incomplete);panel_metric('Fichas completas',$complete);panel_metric('Propuestas pendientes',$pending);echo '</div><section class="card"><form method="get" class="switcher"><input type="hidden" name="v" value="directory_quality">';select_field('filter','Mostrar',['missing'=>'Fichas incompletas','pending'=>'Propuestas pendientes','all'=>'Todas'],$filter);echo '<button class="secondary">Filtrar</button></form>';
+ echo '<div class="workspace"><h1>Revisión inteligente de fichas empresariales</h1><p>Directorio general, no limitado a las empresas con plazas. Se identifican campos ausentes sin coste; solo se consulta Internet al autorizar un lote. No se fusionan ni eliminan empresas.</p><div class="metrics">';panel_metric('Fichas con datos básicos ausentes',$incomplete);panel_metric('Datos básicos completos',$complete);panel_metric('Por analizar',$due);panel_metric('Propuestas pendientes',$pending);echo '</div><section class="card"><form method="get" class="switcher"><input type="hidden" name="v" value="directory_quality">';select_field('filter','Mostrar',['unreviewed'=>'Por analizar (nuevas o modificadas)','missing'=>'Con datos ausentes (incluidas revisadas)','pending'=>'Propuestas pendientes','all'=>'Todas'],$filter);echo '<button class="secondary">Filtrar</button></form>';
  if(!empty($d['courses'][$cid]['closed'])){echo '<p>Curso vigente cerrado; revisión en modo consulta.</p></section></div>';return;}
  echo '<div data-aq-root data-csrf="'.h($_SESSION['csrf']).'"><div class="actions"><button type="button" class="secondary" data-aq-select>Seleccionar hasta 20 de esta página</button><button type="button" class="secondary" data-aq-clear>Limpiar selección</button></div>';aq_controls($d);
+ if(!$all)echo '<p>No hay fichas para este filtro. Consulte las propuestas pendientes u otro filtro.</p>';
  foreach(array_slice($all,($page-1)*30,30,true) as $mid=>$e){$r=$d['directory_quality'][$mid]??[];echo '<article class="aq-record"><label class="check"><input type="checkbox" data-aq-item value="'.h($mid).'" data-name="'.h($e['name']).'"> <strong>'.h(company_display($e)).'</strong></label><p>'.h(company_zone_label($e)).' · '.count(aq_missing($e)).' campos pendientes · <span data-aq-row-status>'.h($r['state']??'Sin analizar').'</span></p><details><summary>Datos pendientes y propuesta</summary>';aq_review_ui($d,(string)$mid,true);echo '<p><a href="?v=directory&amp;mode=master&amp;e='.h($mid).'">Abrir ficha completa</a></p></details></article>';}
  echo '</div><div class="actions">';if($page>1)echo '<a class="button secondary" href="?v=directory_quality&amp;filter='.h($filter).'&amp;page='.($page-1).'">Anterior</a>';echo '<span>Página '.h($page).' de '.h($pages).'</span>';if($page<$pages)echo '<a class="button secondary" href="?v=directory_quality&amp;filter='.h($filter).'&amp;page='.($page+1).'">Siguiente</a>';echo '</div></section></div>';
 }

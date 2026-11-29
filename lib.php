@@ -365,7 +365,7 @@ function company_location_update(array $e,array $v):array{
 function company_location_fields(array $e):void{
  echo '<h3>Ubicación y dirección</h3><div class="fields">';input('address','Dirección postal',$e['address']??'');echo '</div>';
  if(empty($e['municipality'])&&empty($e['locality'])){echo '<div class="fields">';input('zone','Referencia anterior / localidad sin clasificar',$e['zone']??'');echo '</div><small>Solo si todavía no se conoce el municipio o la localidad exacta. La ubicación estructurada tendrá prioridad.</small>';}
- else{echo '<p class="muted">Ubicación: '.h(company_zone_label($e)).'</p>';if(!empty($e['zone'])&&location_norm($e['zone'])!==location_norm(company_zone_label($e))&&!in_array(location_norm($e['zone']),[location_norm((string)($e['municipality']??'')),location_norm((string)($e['locality']??''))],true))echo '<p class="notice">Referencia anterior pendiente de conciliar: '.h($e['zone']).'</p>';}
+ else{if(!empty($e['zone'])&&location_norm($e['zone'])!==location_norm(company_zone_label($e))&&!in_array(location_norm($e['zone']),[location_norm((string)($e['municipality']??'')),location_norm((string)($e['locality']??''))],true))echo '<p class="notice">Referencia anterior pendiente de conciliar: '.h($e['zone']).'</p>';}
  location_fields($e);
  if(!empty($e['location_legacy']))echo '<details><summary>Referencias históricas de ubicación</summary><p>'.h(implode(' · ',(array)$e['location_legacy'])).'</p></details>';
 }

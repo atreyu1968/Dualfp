@@ -251,3 +251,7 @@ rc_check(!aq_identity(['name'=>'Empresa ficticia SL'],$candidate),'Nombre sin ub
 $loc=company_location_update(['zone'=>'Alcalá · referencia anterior'],['municipality'=>'Guía de Isora','locality'=>'Alcalá','postal_code'=>'38686']);
 rc_check($loc['zone']==='Guía de Isora · Alcalá'&&$loc['location_legacy']===['Alcalá · referencia anterior'],'Ubicación canónica conserva referencia previa');
 rc_check(company_zone_label(['municipality'=>'Arona','locality'=>'Arona'])==='Arona','Ubicación sin duplicar municipio y localidad');
+
+$full=['name'=>'Empresa','sector'=>'Administración','address'=>'Calle ficticia 1','municipality'=>'Guía de Isora','locality'=>'Alcalá','postal_code'=>'38686','website'=>'https://example.invalid','emails'=>'info@example.invalid','phone'=>'922111111'];
+rc_check(!aq_basic_missing($full)&&isset(aq_missing($full)['trade_name']),'Nombre comercial y NIF adicionales no cuentan como falta básica');
+rc_check(!aq_review_due($full,['snapshot'=>aq_snapshot($full),'state'=>'Revisada'])&&aq_review_due($full,[]),'Filtro separa fichas ya analizadas');

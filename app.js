@@ -214,7 +214,7 @@ for(const root of document.querySelectorAll('[data-aq-root]')){
     completed++;proposed+=Number(result.fields)||0;bar.value=completed;const row=item.closest('.aq-record')?.querySelector('[data-aq-row-status]');if(row)row.textContent=result.state;
     status.textContent=completed+'/'+items.length+' · '+item.dataset.name+' · '+result.state;
     if(result.stop){failed=true;status.textContent+=' · '+(result.note||'Error de consulta');break;}
-    if(completed<items.length&&!halt){const until=ts+16000;while(!halt&&Date.now()<until){status.textContent=completed+'/'+items.length+' · Siguiente consulta en '+Math.ceil((until-Date.now())/1000)+' s';await new Promise(r=>setTimeout(r,500));}}
+    if(completed<items.length&&!halt&&!result.skipped){const until=ts+16000;while(!halt&&Date.now()<until){status.textContent=completed+'/'+items.length+' · Siguiente consulta en '+Math.ceil((until-Date.now())/1000)+' s';await new Promise(r=>setTimeout(r,500));}}
    }
   }catch(e){failed=true;status.textContent='Lote detenido: '+e.message;}
   finally{clearInterval(tick);running=false;stop.disabled=true;start.disabled=false;consent.disabled=false;list().forEach(x=>x.disabled=false);elapsed.textContent='Procesadas: '+completed+'/'+items.length+' · '+proposed+' campos propuestos. Recargue la página para revisar los resultados guardados.';if(!failed)status.textContent=halt?'Lote detenido por el usuario.':'Lote finalizado.';}
