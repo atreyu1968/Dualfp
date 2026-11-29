@@ -18,9 +18,13 @@ $dir=sys_get_temp_dir().'/dualfp-ds-'.bin2hex(random_bytes(8));mkdir($dir,0700);
 try{
  $db=ds_store($dir);
  $plans=ds_plan('Arona','advisory');
- ds_check(count($plans)===18,'municipality and sector plan');
+ ds_check(count($plans)===54,'expanded municipality and sector plan');
+ ds_check(count(ds_sectors())===13&&count(ds_sector_options())===13,'sector catalogue and UI share keys');
+ ds_check(array_sum(array_map('count',ds_sectors()))===58,'expanded query vocabulary');
+ ds_check(in_array('asesoría fiscal Los Cristianos Tenerife',array_column($plans,'query'),true)&&in_array('asesoría laboral Los Cristianos Tenerife',array_column($plans,'query'),true),'independent advisory search terms');
+ ds_check(in_array(hash('sha256','Arona|advisory|asesoría fiscal contable laboral Los Cristianos Tenerife'),array_column($plans,'id'),true),'legacy query identifiers preserved');
  ds_check(ds_throws(fn()=>ds_plan('Madrid','advisory')),'out of area blocked');
- ds_check(ds_enqueue($db,$plans)===18&&ds_enqueue($db,$plans)===0,'idempotent persistent queue');
+ ds_check(ds_enqueue($db,$plans)===54&&ds_enqueue($db,$plans)===0,'idempotent persistent queue');
  $calls=0;$search=function($q)use(&$calls){$calls++;return [['url'=>'https://example.com/','title'=>'Example'],['url'=>'http://example.org/','title'=>'Unsafe']];};
  ds_check(ds_worker_run($dir,$db,$search,fn()=>false,10)===0&&$calls===0,'disabled provider never called');
  ds_check(ds_worker_run($dir,$db,$search,fn()=>true,0)===0&&$calls===0,'zero budget no provider call');
