@@ -775,11 +775,17 @@ function ds_quality_ui(array $d):void{
  select_field('quality_priority','Prioridad',$priorities,$priority);select_field('quality_missing','Campo pendiente',[''=>'Todos']+$labels,$missing);
  echo '<button>Filtrar calidad</button></form>';
  if($edit){foreach(['quality_web'=>'Buscar webs de todas las fichas filtradas','quality_corporate'=>'Investigar webs de todas las fichas filtradas'] as $mode=>$label){form_start('ds_admin',$filters+['mode'=>$mode,'scope'=>'all']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo esta investigación de fichas incompletas según los filtros, en todas las páginas y con los límites existentes.</label>';end_form($label);}}
- $page=max(1,min(100000,(int)($_GET['quality_page']??1)));echo '<p>'.h(count($rows)).' fichas activas coincidentes.</p><div class="scroll"><table><thead><tr><th>Empresa</th><th>Municipio</th><th>Completitud</th><th>Respaldo sobre 100</th><th>Prioridad</th><th>Campos pendientes</th></tr></thead><tbody>';
+ if($edit){
+  form_start('ds_admin',$filters+['scope'=>'selected']);
+  select_field('mode','Operación para las fichas marcadas',['quality_web'=>'Buscar página web','quality_corporate'=>'Investigar web conocida']);
+  echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';
+ }
+ $page=max(1,min(100000,(int)($_GET['quality_page']??1)));echo '<p>'.h(count($rows)).' fichas activas coincidentes.</p><div class="scroll"><table><thead><tr>'.($edit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Municipio</th><th>Completitud</th><th>Respaldo sobre 100</th><th>Prioridad</th><th>Campos pendientes</th></tr></thead><tbody>';
  foreach(array_slice($rows,($page-1)*50,50) as $r){
-  $q=$r['quality'];echo '<tr><td>'.h($r['name']).'</td><td>'.h($r['town']).'</td><td>'.h($q['score']).'%</td><td>'.h($q['evidence']).'%</td><td>'.h($priorities[$q['priority']]).'</td><td>'.h(implode(', ',array_map(fn($k)=>$labels[$k],$q['missing']))).'</td></tr>';
+  $q=$r['quality'];echo '<tr>'.($edit?'<td>'.($q['score']<100?'<input type="checkbox" name="discovery_company_ids[]" value="'.h($r['id']).'" aria-label="Seleccionar '.h($r['name']).'">':'—').'</td>':'').'<td>'.h($r['name']).'</td><td>'.h($r['town']).'</td><td>'.h($q['score']).'%</td><td>'.h($q['evidence']).'%</td><td>'.h($priorities[$q['priority']]).'</td><td>'.h(implode(', ',array_map(fn($k)=>$labels[$k],$q['missing']))).'</td></tr>';
  }
  echo '</tbody></table></div>';
+ if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación de las fichas marcadas mediante la operación elegida.</label>';end_form('Investigar selección');}
  $base='?v=public_sources&amp;quality_town='.rawurlencode($town).'&amp;quality_priority='.rawurlencode($priority).'&amp;quality_missing='.rawurlencode($missing).'&amp;quality_page=';
  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
  echo '</section>';
