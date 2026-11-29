@@ -230,9 +230,10 @@ function ps_company_evidence_ui(array $d,string $mid):void{
  echo '<section class="card"><h2>Fuentes y evidencias</h2><p>Expediente interno de prospección. Las evidencias no acreditan por sí solas actividad vigente ni centro de trabajo.</p>';
  if(!$rows){echo '<p>No hay evidencias vinculadas.</p></section>';return;}
  foreach(array_reverse($rows,true) as $key=>$r){
-  echo '<details><summary>'.h(($r['type']??'')==='borme'?'BORME':'Fuente profesional').' · '.h($r['name']??'').'</summary>';
+  echo '<details><summary>'.h(match($r['type']??''){'borme'=>'BORME','corporate'=>'Web corporativa',default=>'Fuente profesional'}).' · '.h($r['name']??'').'</summary>';
   foreach(['reference'=>'Referencia','municipality'=>'Municipio publicado','registered_address'=>'Domicilio social publicado (no centro de trabajo)','linked_at'=>'Fecha de vinculación'] as $k=>$label)if(!empty($r[$k]))echo '<p><strong>'.h($label).':</strong> '.h($r[$k]).'</p>';
   foreach(['url'=>'Consultar fuente original','website'=>'Consultar web aportada'] as $k=>$label)if(!empty($r[$k])&&location_safe_url($r[$k]))echo '<p><a href="'.h($r[$k]).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></p>';
+  if(($r['type']??'')==='corporate'&&isset($r['contacts']))echo '<pre>'.h(json_encode($r['contacts'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre>';
   $options=ps_evidence_options($p,$r);
   if($options&&company_active($d,$mid)&&empty($d['courses'][$d['settings']['active']]['closed'])){
    form_start('ps_evidence_accept',['company'=>$mid,'evidence'=>$key]);foreach($options as $k=>$value)echo '<label class="check"><input type="checkbox" name="evidence_fields[]" value="'.h($k).'"> '.h($k==='website'?'Web corporativa':'Domicilio social (no centro de trabajo)').': '.h($value).'</label>';
