@@ -917,7 +917,7 @@ function ar_admin(array $d,string $cid):void{
 }
 
 /* Web-enabled research: only public business data; citations must originate in the API response. */
-function aw_url(string $u):bool{if(strlen($u)>1500||!filter_var($u,FILTER_VALIDATE_URL))return false;$p=parse_url($u);return in_array($p['scheme']??'',['http','https'],true)&&!empty($p['host'])&&!isset($p['user'],$p['pass']);}
+function aw_url(string $u):bool{if(strlen($u)>1500||!filter_var($u,FILTER_VALIDATE_URL))return false;$p=parse_url($u);return in_array($p['scheme']??'',['http','https'],true)&&!empty($p['host'])&&!isset($p['user'])&&!isset($p['pass']);}
 function aw_request(array $p,string $owner,string $dir,string $query,int $limit):array{
  if(($p['provider']??'')!=='openai'||empty($p['secret'])||!function_exists('curl_init'))return ['error'=>'La búsqueda web requiere una clave OpenAI y un modelo compatible.'];
  $key=ai_decrypt($p['secret'],$owner,$dir);
@@ -943,7 +943,7 @@ function aw_parse(array $x,int $limit):array{
  $answer=trim($answer);$answer=preg_replace('/^\x60{3}(?:json)?\s*|\s*\x60{3}$/i','',$answer);$data=json_decode($answer,true);if(!is_array($data['companies']??null))return ['error'=>'El proveedor no devolvió un listado JSON válido. Intente una búsqueda más pequeña.','diagnostic'=>$diag];
  $rows=[];$discarded=0;foreach(array_slice($data['companies'],0,$limit) as $r){if(!is_array($r)||!is_string($r['source']??null)||!isset($sources[$r['source']])){$discarded++;continue;}$e=[];foreach(['name','trade_name','nif','zone','municipality','locality','postal_code','sector','address','website','emails','phone'] as $k)$e[$k]=is_string($r[$k]??null)?mb_substr(trim($r[$k]),0,500):'';
  if(!$e['name']||!$e['zone']){$discarded++;continue;}if(!aw_url($e['website']))$e['website']='';$m=[];foreach(imp_mail($e['emails']) as $mail)if(filter_var($mail,FILTER_VALIDATE_EMAIL)&&preg_match('/^(info|contacto|administracion|recepcion|reservas|oficina|secretaria|rrhh|comercial|ventas|atencion|hello|contact|office|reception|booking|hr)([._-][a-z0-9]+)?@/i',$mail))$m[]=$mail;$e['emails']=implode(', ',$m);
- $e['source']=$r['source'];$e['kind']='Empresa';$e['contact']='';$rows[]=$e;}
+ $e['nif']=aq_corporate_nif($e['nif']);$e['source']=$r['source'];$e['kind']='Empresa';$e['contact']='';$rows[]=$e;}
  return ['rows'=>$rows,'sources'=>count($sources),'diagnostic'=>$diag+['discarded'=>$discarded]];
 }
 function aw_action(string $action,array &$d,string $dir):string{
@@ -955,7 +955,7 @@ function aw_action(string $action,array &$d,string $dir):string{
  if($action==='aw_clear'){unset($_SESSION['aw_result']);return $back;}
  if($action!=='aw_import'||field('confirm')!=='yes')fail('Confirme la incorporación');$result=$_SESSION['aw_result']??null;if(!$result||$result['owner']!==$owner||$result['course']!==$cid||$result['at']<time()-86400)fail('Resultados no disponibles');$selected=$_POST['selected']??[];if(!is_array($selected)||!$selected||count($selected)>20)fail('Seleccione empresas');
  $idx=imp_index($d['companies']);$added=0;$skipped=0;foreach(array_unique($selected) as $i){if(!is_scalar($i)||!ctype_digit((string)$i)||!isset($result['rows'][(int)$i]))fail('Selección inválida');}
- foreach(array_unique($selected) as $i){$e=$result['rows'][(int)$i];if(imp_matches($idx,$e)){$skipped++;continue;}$id=uid();$source=$e['source'];unset($e['source']);$e+=['sites'=>[],'tutors'=>[]];$e['location_source']=$source;$e['research_source']=$source;$e['research_at']=date(DATE_ATOM);$e['research_reviewed_by']=$owner;$d['companies'][$id]=$e;imp_index_add($idx,$id,$e);audit($d,'Empresa incorporada desde búsqueda web revisada',$cid,$id);$added++;}
+ foreach(array_unique($selected) as $i){$e=$result['rows'][(int)$i];$raw=$e;$e=aq_new_location($e);if(imp_matches($idx,$raw)||imp_matches($idx,$e)){$skipped++;continue;}$id=uid();$source=$e['source'];unset($e['source']);$e+=['sites'=>[],'tutors'=>[]];$e['location_source']=$source;$e['research_source']=$source;$e['research_at']=date(DATE_ATOM);$e['research_reviewed_by']=$owner;$d['companies'][$id]=$e;imp_index_add($idx,$id,$e);audit($d,'Empresa incorporada desde búsqueda web revisada',$cid,$id);$added++;}
  unset($_SESSION['aw_result']);flash($added.' empresas incorporadas; '.$skipped.' posibles duplicados omitidos. No se enviaron correos ni se asignaron plazas.');return $back;
 }
 function ai_wait_panel():void{
@@ -2005,6 +2005,9 @@ function aq_identity(array $old,array $new):bool{
  if($specific&&($zone===$z2||$zone===$m2||$zone===$l2||$zone===trim($m2.' '.$l2)||$zone===trim($l2.' '.$m2)||($m!==''&&$m===$m2&&($l===''||$l===$l2))))return true;
  $h=aq_host($old['website']??'');return $h!==''&&$h===aq_host($new['website']??'');
 }
+function aq_new_location(array $e):array{
+ $keys=array_flip(['municipality','locality','postal_code']);$loc=array_intersect_key(aq_patch([],$e),$keys);$e=array_diff_key($e,$keys);return $loc?company_location_update($e,$loc):$e;
+}
 function aq_patch(array $old,array $candidate):array{
  $patch=[];foreach(aq_missing($old) as $k=>$label){$v=trim((string)($candidate[$k]??''));if(aq_blank($v)||strlen($v)>500)continue;
   if($k==='trade_name'&&imp_norm($v)===imp_norm($old['name']??''))continue;
@@ -2074,7 +2077,7 @@ function aq_action(string $action,array &$d):string{
  $others=$d['companies'];unset($others[$mid]);$idx=imp_index($others);if(array_diff(imp_matches($idx,$new),imp_matches($idx,$old)))fail('Los datos crearían una nueva coincidencia con otra empresa. Revise manualmente.',409);
  $d['companies'][$mid]=$new;$d['directory_changes'][$mid][]=['actor'=>ai_owner(),'at'=>date(DATE_ATOM),'before'=>array_intersect_key($old,$patch),'after'=>$patch,'source'=>$r['source'],'type'=>'Enriquecimiento de datos ausentes'];
  foreach($patch as $k=>$v)$d['directory_verification'][$mid][$k]=['source'=>$r['source'],'at'=>date(DATE_ATOM),'actor'=>ai_owner()];
- $d['directory_quality'][$mid]['state']='Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['applied']=array_keys($patch);audit($d,'Enriquecimiento empresarial revisado',$cid,$mid);flash('Campos ausentes aprobados incorporados. No se modifican permisos de comunicación ni plazas.');return $back;
+ $remaining=array_diff_key($r['patch'],$patch);$d['directory_quality'][$mid]['state']=$remaining?'Pendiente de revisión':'Revisada';$d['directory_quality'][$mid]['snapshot']=aq_snapshot($new);$d['directory_quality'][$mid]['patch']=$remaining;$d['directory_quality'][$mid]['applied']=array_values(array_unique(array_merge($r['applied']??[],array_keys($patch))));audit($d,'Enriquecimiento empresarial revisado',$cid,$mid);flash('Campos ausentes aprobados incorporados. No se modifican permisos de comunicación ni plazas.');return $back;
 }
 function aq_review_ui(array $d,string $mid,bool $list=false):void{
  $e=$d['companies'][$mid];$r=$d['directory_quality'][$mid]??[];$missing=aq_missing($e);

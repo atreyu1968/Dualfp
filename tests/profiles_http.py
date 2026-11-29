@@ -261,6 +261,7 @@ with tempfile.TemporaryDirectory() as td:
    post(a,'aq_apply',e=e1,revision=rev,confirm='yes',**{'fields[]':'website'})
    d=db();check(d['companies'][e1]['website']=='https://example.invalid' and d['companies'][e1]['phone']=='922111111','solo campo ausente aprobado se incorpora')
    check(d['directory_verification'][e1]['website']['source']=='https://example.invalid/company','fuente por campo conservada')
+   check(d['directory_quality'][e1]['state']=='Pendiente de revisión' and 'website' not in d['directory_quality'][e1]['patch'],'aprobación parcial conserva propuestas restantes')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))
