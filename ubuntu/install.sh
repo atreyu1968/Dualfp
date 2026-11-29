@@ -58,7 +58,7 @@ if [[ ! -e /etc/fpdual/config.php ]]; then
 else
   echo 'Instalación existente: se mantienen la cuenta, las credenciales y los datos.'
 fi
-for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php discovery.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
+for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php discovery.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png logo-dualfp-cuadrado.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
 # Install the public postal reference catalogue on fresh installations too.
 # A failed download never removes a previously installed catalogue.
 (
