@@ -288,3 +288,10 @@ rc_check(tp_next($tp)['kind']==='refine','Ampliación después de todas las lín
 $tp['history'][]=['kind'=>'refine'];$tp['history'][]=['kind'=>'refine'];$tp['dry']=2;
 rc_check(tp_next($tp)['kind']==='verify','Saturación da paso a comprobación individual');
 $tp['budget']=count($tp['history']);rc_check(tp_next($tp)===null,'No supera presupuesto autorizado');
+
+$contact=['data'=>['name'=>'Contacto ficticio','phone'=>'922111111','emails'=>'','source'=>'https://example.invalid/a']];
+rc_check(!tp_contact_ready($contact),'Sin correo no se puede importar');
+$contact['data']['emails']='info@example.invalid';rc_check(tp_contact_ready($contact),'Teléfono y correo publicados con fuente habilitan revisión');
+$contact['data']['phone']='123';rc_check(!tp_contact_ready($contact),'Teléfono inválido bloquea importación');
+$tp['budget']=20;$tp['rows']=['a'=>['data'=>['name'=>'A','phone'=>'922111111','emails'=>'','source'=>'https://example.invalid/a'],'verified'=>true],'b'=>['data'=>['name'=>'B','phone'=>'','emails'=>'info@example.invalid','source'=>'https://example.invalid/b'],'verified'=>true]];
+$tp['history'][]=['kind'=>'verify','candidate'=>'a'];rc_check(tp_next($tp)['candidate']==='b','Continúa buscando contactos aunque ficha ya investigada; reparte intentos');

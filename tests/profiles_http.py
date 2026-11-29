@@ -322,6 +322,10 @@ with tempfile.TemporaryDirectory() as td:
    d=db();owner=next(iter(d['territorial_prospecting']));candidate={'name':'Prospección territorial ficticia SL','trade_name':'','nif':'','zone':'Arona · Los Cristianos','municipality':'Arona','locality':'Los Cristianos','postal_code':'38650','address':'Calle de prueba 99','sector':'Asesoría','phone':'922333333','emails':'info@prospect-example.invalid','website':'https://prospect-example.invalid','source':'https://prospect-example.invalid/contacto','kind':'Empresa','contact':''}
    d['territorial_prospecting'][owner]['rows']={'fake':{'data':candidate,'sources':[candidate['source']],'duplicates':[],'related':[],'verified':False,'imported':False}}
    (data/'data.json').write_text(json.dumps(d))
+   d=db();d['territorial_prospecting'][owner]['rows']['fake']['data']['emails']='';(data/'data.json').write_text(json.dumps(d))
+   post(a,'tp_import',job=job['id'],revision=job['revision'],confirm='yes',**{'selected[]':'fake'})
+   d=db();check(not any(e['name']==candidate['name'] for e in d['companies'].values()),'impide importar empresa sin correo')
+   d['territorial_prospecting'][owner]['rows']['fake']['data']['emails']=candidate['emails'];job=d['territorial_prospecting'][owner];(data/'data.json').write_text(json.dumps(d))
    post(a,'tp_import',job=job['id'],revision=job['revision'],confirm='yes',**{'selected[]':'fake'})
    d=db();record=next(e for e in d['companies'].values() if e['name']==candidate['name'])
    check(record['research_source']==candidate['source'] and record['sites'] and record['map'],'importación territorial con fuente, mapa y centro de trabajo')

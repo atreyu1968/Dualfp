@@ -278,7 +278,7 @@ for(const root of document.querySelectorAll('[data-tp-root]')){
    const previous=status.textContent;let sec=0;status.textContent='Consultando: '+previous;
    const tick=setInterval(()=>{sec++;count.textContent='Tiempo de la petición: '+sec+' s';},1000);
    let r;try{const res=await fetch(location.href,{method:'POST',body:b,credentials:'same-origin',cache:'no-store',redirect:'error'});r=await res.json();if(!res.ok)throw new Error(r.error||'HTTP '+res.status);}finally{clearInterval(tick);}
-   revision=r.revision||revision;progress.value=r.done;count.textContent=r.done+'/'+r.budget+' peticiones · '+r.new+' nuevas · '+r.known+' conocidas · '+r.verified+' comprobadas';
+   revision=r.revision||revision;progress.value=r.done;count.textContent=r.done+'/'+r.budget+' peticiones · '+r.new+' nuevas · '+r.known+' conocidas · '+r.verified+' comprobadas · '+(r.ready??0)+' con contacto completo · '+(r.missing??0)+' pendientes de contacto';
    if(r.stop){status.textContent=r.state+(r.last?.note?' · '+r.last.note:'')+'. Recargue para revisar el informe y resultados.';break;}
    status.textContent=r.next||'Siguiente fase';
    if(r.wait){for(let i=r.wait;i>0&&!halt;i--){count.textContent='Intervalo de API: '+i+' s';await new Promise(resolve=>setTimeout(resolve,1000));}}
