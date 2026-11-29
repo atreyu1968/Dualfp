@@ -380,7 +380,7 @@ function cs_contact_proposals(array $company,array $item):array{
 function cs_review_results(array &$d,string $dir):string{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);
  if(field('confirm')!=='yes')fail('Confirme la revisión de los resultados.');
- $job=cs_job_load($dir);if(!$job||$job['id']!==field('job'))fail('La investigación ha cambiado.',409);
+ $requested=field('job');$job=field('archived')==='yes'?cs_history_read($dir,$requested):cs_job_load($dir);if(!$job||$job['id']!==$requested)fail('La investigación ha cambiado.',409);
  $ids=$_POST['result_ids']??[];if(!is_array($ids)||count($ids)<1||count($ids)>50)fail('Seleccione entre 1 y 50 empresas.');
  foreach($ids as $id)if(!is_string($id)||!isset($job['items'][$id]))fail('Empresa no válida.');
  $mode=field('decision');if(!in_array($mode,['evidence','accept'],true))fail('Decisión no válida.');
@@ -416,4 +416,48 @@ function cs_job_retry(array $companies,array $job):array{
  $ids=[];foreach($job['items'] as $id=>$item)if(in_array($item['state'],['failed','partial'],true))$ids[]=(string)$id;
  $new=cs_queue_new($companies,$ids,true);if(!$new['items'])throw new RuntimeException('No hay investigaciones fallidas o parciales compatibles.');
  $new['previous_job']=$job['id'];return $new;
+}
+
+function cs_history_read(string $dir,string $id):?array{
+ if(!preg_match('/^[a-f0-9]{32}$/D',$id))return null;
+ $folder=$dir.'/corporate-history';$path=$folder.'/'.$id.'.json';
+ if(is_link($folder)||is_link($path)||!is_file($path))return null;
+ try{$job=json_decode(file_get_contents($path),true,512,JSON_THROW_ON_ERROR);
+  return is_array($job)&&($job['id']??'')===$id&&($job['state']??'')==='completed'&&is_array($job['items']??null)?$job:null;
+ }catch(Throwable $e){return null;}
+}
+function cs_history_ui(array $d,string $dir):void{
+ require_admin();
+ $folder=$dir.'/corporate-history';if(is_link($folder)||!is_dir($folder))return;
+ $files=glob($folder.'/*.json')?:[];usort($files,fn($a,$b)=>(filemtime($b)?:0)<=>(filemtime($a)?:0));
+ echo '<section class="card"><h2>Historial de investigaciones corporativas</h2>';
+ $id=$_GET['corporate_history']??'';$job=is_string($id)&&$id!==''?cs_history_read($dir,$id):null;
+ if($job){
+  echo '<p><a href="?v=public_sources">Volver a la lista de investigaciones</a></p><h3>Investigación '.h(date('d/m/Y H:i',$job['created']??0)).'</h3>';
+  $counts=cs_queue_counts($job);echo '<p>'.h(array_sum($counts)).' empresas · '.h($counts['processed']).' completas · '.h($counts['partial']).' parciales · '.h($counts['failed']).' fallidas</p>';
+  $edit=empty($d['courses'][$d['settings']['active']]['closed']);
+  if($edit){form_start('cs_review_results',['job'=>$id,'archived'=>'yes']);echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
+  $page=max(1,(int)($_GET['history_page']??1));
+  foreach(array_slice($job['items'],($page-1)*50,50,true) as $mid=>$item){
+   echo '<details><summary>'.h($d['companies'][$mid]['name']??$mid).' · '.h($item['state']).'</summary>';
+   if($edit&&isset($d['companies'][$mid])&&in_array($item['state'],['processed','partial'],true))echo '<label><input type="checkbox" name="result_ids[]" value="'.h($mid).'"> Seleccionar resultados</label>';
+   foreach($item['result']['result']['pages']??[] as $url=>$data)echo '<h4>'.h($url).'</h4><pre>'.h(json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre>';
+   foreach($item['result']['result']['errors']??[] as $url=>$error)echo '<p>'.h($url).' · '.h($error).'</p>';
+   echo '</details>';
+  }
+  if($edit){select_field('decision','Decisión',['evidence'=>'Guardar evidencias','accept'=>'Completar contactos inequívocos']);echo '<label><input type="checkbox" name="confirm" value="yes" required> He revisado los resultados y su vigencia.</label>';end_form('Aplicar resultados archivados');}
+  $base='?v=public_sources&amp;corporate_history='.h($id).'&amp;history_page=';
+  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';
+  if(count($job['items'])>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+ }else{
+  $page=max(1,(int)($_GET['history_list_page']??1));
+  foreach(array_slice($files,($page-1)*25,25) as $file){
+   $key=basename($file,'.json');$old=cs_history_read($dir,$key);if(!$old)continue;
+   $counts=cs_queue_counts($old);echo '<p><a href="?v=public_sources&amp;corporate_history='.h($key).'">'.h(date('d/m/Y H:i',$old['created']??0)).'</a> · '.h(array_sum($counts)).' empresas · '.h($counts['failed']).' fallidas</p>';
+  }
+  if(!$files)echo '<p>No hay investigaciones archivadas.</p>';
+  if($page>1)echo '<a href="?v=public_sources&amp;history_list_page='.($page-1).'">Anterior</a> ';
+  if(count($files)>$page*25)echo '<a href="?v=public_sources&amp;history_list_page='.($page+1).'">Siguiente</a>';
+ }
+ echo '</section>';
 }
