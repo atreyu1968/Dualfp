@@ -1,0 +1,11 @@
+[Unit]
+Description=Check authorized DualFP discovery queries
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+AccuracySec=30s
+Unit=fpdual-discovery.service
+
+[Install]
+WantedBy=timers.target
