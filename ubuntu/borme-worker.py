@@ -62,6 +62,20 @@ def main():
             return 0
         if not (root/"borme-enabled").is_file():
             return 0
+        # Short timer polls only run for an explicit request or the daily due time.
+        now=dt.datetime.now(ZoneInfo("Atlantic/Canary"))
+        request=root/"borme-run-request.json"
+        daily=root/"borme-daily.json"
+        last=json.loads(daily.read_text(encoding="utf-8")) if daily.is_file() else {}
+        due=now.hour*60+now.minute>=570 and last.get("day")!=now.date().isoformat()
+        requested=request.is_file()
+        if not due and not requested:
+            return 0
+        # Claim before starting; a new request during work remains queued.
+        if requested:
+            request.unlink(missing_ok=True)
+        if due:
+            status(daily,{"day":now.date().isoformat()})
         state={"state":"running","started":b.stamp(),"processed":0,"cached":0,"missing":0}
         target=root/"borme-status.json"
         status(target,state)
