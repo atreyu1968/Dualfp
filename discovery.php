@@ -32,3 +32,37 @@ function ds_company_queries(string $name,string $municipality):array{
  $safe=str_replace(['"','\\'],' ',$name);
  return ['"'.$safe.'" '.$municipality.' Tenerife web oficial','"'.$safe.'" Tenerife contacto'];
 }
+
+/** Normalize search responses as unverified evidence, never as company profiles. */
+function ds_candidates(array $query,array $results,string $provider):array{
+ $out=[];
+ foreach(array_slice($results,0,20) as $row){
+  if(!is_array($row))continue;
+  $url=$row['url']??null;$title=$row['title']??null;
+  if(!is_string($url)||!is_string($title)||trim($title)===''||strlen($title)>500)continue;
+  try{[$host]=cs_target($url);}catch(InvalidArgumentException $e){continue;}
+  $snippet=$row['snippet']??'';if(!is_string($snippet))$snippet='';
+  $key=hash('sha256',$query['id'].'|'.$url);
+  $out[$key]=['id'=>$key,'query_id'=>$query['id'],'municipality'=>$query['municipality'],'locality'=>$query['locality'],'sector'=>$query['sector'],'title'=>trim(strip_tags($title)),'url'=>$url,'host'=>$host,'snippet'=>substr(strip_tags($snippet),0,1000),'provider'=>$provider,'state'=>'pending','discovered_at'=>time()];
+ }
+ return $out;
+}
+/** Provider is injected: tests need no network or credentials. Count failed attempts too. */
+function ds_search_step(array &$job,callable $search,string $provider,int $dailyLimit,int $now):int{
+ $day=gmdate('Y-m-d',$now);
+ if(($job['budget_day']??'')!==$day){$job['budget_day']=$day;$job['attempts']=0;}
+ $dailyLimit=max(0,min(100,$dailyLimit));$done=0;
+ foreach($job['queries'] as &$query){
+  if(($query['state']??'pending')!=='pending')continue;
+  if($job['attempts']>=$dailyLimit||$done>=20)break;
+  $job['attempts']++;$done++;
+  try{
+   $rows=$search($query['query']);
+   if(!is_array($rows))throw new RuntimeException('Invalid provider response');
+   $query['candidates']=ds_candidates($query,$rows,$provider);
+   $query['state']='processed';
+  }catch(Throwable $e){$query['state']='failed';$query['error']='Consulta no completada';}
+  $query['finished']=$now;
+ }
+ unset($query);return $done;
+}
