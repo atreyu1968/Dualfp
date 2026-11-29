@@ -2091,6 +2091,18 @@ function aq_patch(array $old,array $candidate):array{
 function aq_json(array $r,int $status=200):never{
  if(ob_get_level()>0)ob_clean();http_response_code($status);header('Content-Type: application/json; charset=UTF-8');echo json_encode($r,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);exit;
 }
+function aq_budget_state(array $d,string $owner,string $day):array{
+ $r=$d['directory_quality_budget'][$owner]??[];
+ if(($r['day']??'')!==$day)return ['day'=>$day,'requests'=>0,'input_tokens'=>0,'output_tokens'=>0,'total_tokens'=>0,'unknown_usage'=>0,'empty_streak'=>0];
+ return $r+['requests'=>0,'input_tokens'=>0,'output_tokens'=>0,'total_tokens'=>0,'unknown_usage'=>0,'empty_streak'=>0];
+}
+function aq_budget_limit(array $d,string $owner):int{return max(0,min(100,(int)($d['directory_quality_limits'][$owner]??10)));}
+function aq_budget_record(array $b,array $usage,bool $productive):array{
+ foreach(['input_tokens','output_tokens','total_tokens'] as $k)$b[$k]+=max(0,(int)($usage[$k]??0));
+ if(!isset($usage['total_tokens']))$b['unknown_usage']++;
+ $b['empty_streak']=$productive?0:$b['empty_streak']+1;
+ return $b;
+}
 function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);$mid=field('e');if(!company_active($d,$mid)||master_id($mid)!==$mid)aq_json(['error'=>'Ficha no disponible'],404);
  if(field('confirm')!=='yes')aq_json(['error'=>'Autorice el consumo de API'],400);
@@ -2114,6 +2126,10 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  if(!aq_basic_missing($old)){$d['directory_quality'][$mid]=['state'=>'Completa','version'=>2,'snapshot'=>$snapshot,'at'=>time(),'patch'=>[]];save_db($dir,$d);aq_json(['state'=>'Completa','fields'=>0,'filled'=>$filled,'skipped'=>true]);}
  if(($p['provider']??'')!=='openai'||empty($p['secret']))aq_json(['error'=>'Configure una clave personal OpenAI y un modelo con búsqueda web'],409);
  if(time()-(int)($p['last_request']??0)<15)aq_json(['error'=>'Intervalo mínimo de 15 segundos entre consultas.'],429);
+ $day=date('Y-m-d');$budget=aq_budget_state($d,$owner,$day);$limit=aq_budget_limit($d,$owner);
+ if($budget['requests'] >= $limit)aq_json(['error'=>'Límite diario de consultas alcanzado. No se ha llamado a la API.'],429);
+ if($budget['empty_streak']>=3)aq_json(['error'=>'Tres búsquedas consecutivas sin datos útiles. Revisión web suspendida hasta autorización expresa.'],429);
+ $budget['requests']++;$d['directory_quality_budget'][$owner]=$budget;
  $token=uid();$d['ai_profiles'][$owner]['last_request']=time();$d['directory_quality'][$mid]=['state'=>'Consultando','started'=>time(),'attempt'=>$token,'snapshot'=>$snapshot,'owner'=>$owner];save_db($dir,$d);
  // Do not block unrelated application requests or the worker while awaiting the remote API.
  flock($lock,LOCK_UN);
@@ -2121,6 +2137,11 @@ function aq_step(array &$d,array $cfg,string $dir,$lock):never{
  try{$r=aw_request($p,$owner,$dir,$query,3,true);}catch(Throwable $e){$r=['error'=>'No se pudo completar la consulta. Compruebe el consumo antes de repetir.'];}
  if(!flock($lock,LOCK_EX))aq_json(['error'=>'No se pudo guardar el resultado. Compruebe el consumo antes de repetir.'],503);
  $d=load_db($dir);$current=$d['directory_quality'][$mid]??[];
+ $budget=aq_budget_state($d,$owner,$day);
+ if(($d['directory_quality_budget'][$owner]['day']??'')===$day){
+  $productive=!isset($r['error'])&&($current['attempt']??'')===$token&&company_active($d,$mid)&&aq_snapshot($d['companies'][$mid])===$snapshot&&!empty(aq_collect($old,$r['rows']??[])['candidates']);
+  $d['directory_quality_budget'][$owner]=aq_budget_record($budget,$r['usage']??[],$productive);save_db($dir,$d);
+ }
  if(($current['attempt']??'')!==$token||!company_active($d,$mid)||!auth_session_valid($d,$cfg,$_SESSION))aq_json(['error'=>'La ficha o sesión cambió durante la consulta.'],409);
  $result=['state'=>'Sin coincidencia inequívoca','version'=>2,'snapshot'=>$snapshot,'owner'=>$owner,'at'=>time(),'patch'=>[],'source'=>'','note'=>'No se encontró una identidad y ubicación suficientemente acreditadas.'];
  if(aq_snapshot($d['companies'][$mid])!==$snapshot){$result['state']='Ficha modificada';$result['note']='La ficha cambió durante la consulta. Revise antes de repetir.';}
@@ -2177,6 +2198,12 @@ function aq_apply_core(array &$d,string $mid,string $revision,array $fields,bool
 }
 function aq_action(string $action,array &$d):string{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);$mid=field('e');$back=field('return')==='quality'?'?v=directory_quality&filter=pending':'?v=directory&mode=master&e='.rawurlencode($mid);$r=$d['directory_quality'][$mid]??null;
+ if($action==='aq_budget_save'){
+  if(field('confirm')!=='yes')fail('Confirme el límite de consultas.');
+  $owner=ai_owner();$limit=integer('daily_limit',100);$d['directory_quality_limits'][$owner]=$limit;
+  if(field('resume')==='yes'){$b=aq_budget_state($d,$owner,date('Y-m-d'));$b['empty_streak']=0;$d['directory_quality_budget'][$owner]=$b;}
+  flash('Límite diario guardado. Las consultas ya efectuadas no se reinician.');return '?v=directory_quality';
+ }
  if($action==='aq_discard'){if(!company_active($d,$mid)||!$r||($r['state']??'')!=='Pendiente de revisión'||!hash_equals((string)$r['snapshot'],field('revision')))fail('La propuesta ha cambiado',409);$d['directory_quality'][$mid]['state']='Descartada';return $back;}
  if($action!=='aq_apply'||field('confirm')!=='yes')fail('Confirme los datos revisados.');
  $fields=$_POST['fields']??[];if(!is_array($fields))fail('Selección no válida.');
@@ -2202,6 +2229,12 @@ function aq_review_ui(array $d,string $mid,bool $list=false):void{
  foreach($r['patch'] as $k=>$v){echo '<tr><td>'.h(aq_fields()[$k]).'</td><td>'.h($v).'</td><td>';location_anchor($r['sources'][$k]??$r['source'],'Fuente');if(isset($r['blocked'][$k]))echo '<small class="notice">'.h($r['blocked'][$k]).'</small>';echo '</td><td><input type="checkbox" name="fields[]" value="'.h($k).'" aria-label="Aprobar '.h(aq_fields()[$k]).'"></td></tr>';}
  echo '</tbody></table></div><p>Marque los datos comprobados. Los campos incompatibles se mantienen pendientes y no impiden guardar otros datos válidos.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
 }
+function aq_budget_ui(array $d):void{
+ $owner=ai_owner();$b=aq_budget_state($d,$owner,date('Y-m-d'));$limit=aq_budget_limit($d,$owner);
+ echo '<section class="card"><h2>Control de consumo de revisión inteligente</h2><p>'.h($b['requests'].' / '.$limit.' intentos de API hoy · '.$b['total_tokens'].' tokens informados · '.$b['unknown_usage'].' consultas sin medición disponible · '.$b['empty_streak'].' búsquedas consecutivas sin datos útiles').'</p><p>El límite se aplica en el servidor a las consultas de revisión de fichas, no a otros módulos. Los intentos fallidos cuentan. La búsqueda local no consume este presupuesto.</p>';
+ form_start('aq_budget_save',['return'=>'quality']);input('daily_limit','Máximo de intentos diarios (0–100)',(string)$limit,'number',true);
+ echo '<label class="check"><input type="checkbox" name="resume" value="yes"> Autorizar reanudación después de búsquedas improductivas (sin reiniciar el contador diario)</label><label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el límite</label>';end_form('Guardar límite');echo '</section>';
+}
 function aq_controls(array $d):void{
  $p=$d['ai_profiles'][ai_owner()]??[];
  $hasApi=($p['provider']??'')==='openai'&&!empty($p['secret']);if(!$hasApi)echo '<p class="notice">Para investigar en Internet configure OpenAI en <a href="?v=assistant">Mi asistente de IA</a>. La recuperación local no requiere API.</p>';
@@ -2212,7 +2245,7 @@ function aq_company_panel(array $d,string $mid):void{
  echo '<div data-aq-root data-csrf="'.h($_SESSION['csrf']).'"><input type="checkbox" data-aq-item value="'.h($mid).'" data-name="'.h($d['companies'][$mid]['name']).'" checked hidden>';aq_controls($d);echo '</div>';aq_review_ui($d,$mid);echo '<p><a href="?v=directory_quality">Revisar el directorio por lotes</a></p></section>';
 }
 function aq_ui(array $d):void{
- require_admin();$cid=$d['settings']['active'];$filter=(string)($_GET['filter']??'unreviewed');if(!in_array($filter,['unreviewed','processed','errors','missing','pending','all'],true))$filter='unreviewed';$page=max(1,(int)($_GET['page']??1));
+ require_admin();$cid=$d['settings']['active'];aq_budget_ui($d);$filter=(string)($_GET['filter']??'unreviewed');if(!in_array($filter,['unreviewed','processed','errors','missing','pending','all'],true))$filter='unreviewed';$page=max(1,(int)($_GET['page']??1));
  $all=[];$incomplete=0;$pending=0;$complete=0;$due=0;$processed=0;foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;$m=aq_basic_missing($e);$r=$d['directory_quality'][$mid]??[];$isPending=($r['state']??'')==='Pendiente de revisión';$needs=aq_review_due($e,$r);if($m)$incomplete++;else $complete++;if($isPending)$pending++;if($needs)$due++;else $processed++;if($filter==='all'||($filter==='processed'&&!$needs)||($filter==='errors'&&in_array($r['state']??'',['Error de consulta','Ficha modificada','Consultando'],true))||($filter==='unreviewed'&&$needs)||($filter==='missing'&&aq_missing($e))||($filter==='pending'&&$isPending))$all[$mid]=$e;}
  uasort($all,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));$pages=max(1,(int)ceil(count($all)/30));$page=min($page,$pages);
  echo '<div class="workspace"><h1>Revisión inteligente de fichas empresariales</h1><p>Directorio general, no limitado a las empresas con plazas. Se identifican campos ausentes sin coste; solo se consulta Internet al autorizar un lote. No se fusionan ni eliminan empresas.</p><div class="metrics">';panel_metric('Fichas con datos básicos ausentes',$incomplete);panel_metric('Datos básicos completos',$complete);panel_metric('No procesadas',$due);panel_metric('Procesadas',$processed);panel_metric('Propuestas pendientes',$pending);echo '</div><section class="card"><form method="get" class="switcher"><input type="hidden" name="v" value="directory_quality">';select_field('filter','Mostrar',['unreviewed'=>'No procesadas (nuevas o modificadas)','processed'=>'Procesadas','errors'=>'Errores / consultas sin confirmar','missing'=>'Con datos ausentes (incluidas revisadas)','pending'=>'Propuestas pendientes','all'=>'Todas'],$filter);echo '<button class="secondary">Filtrar</button></form>';
