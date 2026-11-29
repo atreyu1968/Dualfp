@@ -78,8 +78,9 @@ function ps_worker_ui(array $d,string $dir):void{
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
  ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
- try{$db=ps_store($dir);if(!$db){echo '<p>Repositorio pendiente de preparación. Se necesita el archivo privado borme.sqlite y la extensión PDO SQLite.</p></section></div>';return;}
+ try{$db=ps_store($dir);if(!$db){echo '<p>'.h(!class_exists('PDO')||!in_array('sqlite',PDO::getAvailableDrivers(),true)?'La extensión PDO SQLite no está disponible en PHP. Ejecute el actualizador de DualFP.':'El repositorio privado BORME no está inicializado. Ejecute el actualizador de DualFP.').'</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
+ if($days===0)echo '<p>Repositorio preparado correctamente. Todavía no hay publicaciones procesadas. Autorice la investigación para comenzar.</p>';
  $page=max(1,min(100000,(int)($_GET['page']??1)));$states=['pending'=>'Pendientes','reviewed'=>'Revisadas','discarded'=>'Descartadas','imported'=>'Incorporadas','all'=>'Todas'];
  $filter=(string)($_GET['state']??'pending');if(!isset($states[$filter]))$filter='pending';
  $town=(string)($_GET['town']??'');$towns=['','Arona','Adeje','Guía de Isora','Santiago del Teide'];if(!in_array($town,$towns,true))$town='';
