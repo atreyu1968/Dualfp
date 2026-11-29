@@ -286,6 +286,20 @@ with tempfile.TemporaryDirectory() as td:
    check(e1 in quality_ids('processed') and e1 not in quality_ids('unreviewed'),'filtros separan procesadas de pendientes')
    check(e1 in quality_ids('all'),'filtro todas conserva la ficha')
    (work/'postal-tenerife.csv').unlink()
+   # Mandatory completion for newly invited company (no actual email).
+   d=db();newid='ONBOARD';d['companies'][newid]={'name':'Empresa nueva ficticia','kind':'Empresa','zone':'','sites':{},'tutors':{}}
+   import secrets
+   token=secrets.token_hex(32);d['invites'][hashlib.sha256(token.encode()).hexdigest()]={'email':'onboard@example.invalid','company':newid,'role':'company','expires':int(time.time())+3600}
+   (data/'data.json').write_text(json.dumps(d))
+   newco=requests.Session()
+   post(newco,'activate',token=token,password=pw,repeat=pw)
+   check('Completar ficha empresarial' in get(newco,'portal').text,'invitación obliga a completar ficha antes del portal')
+   check('Completar ficha empresarial' in get(newco,'messages').text,'no permite saltar paso por URL')
+   post(newco,'company_complete_save',name='Empresa nueva ficticia')
+   check(not db()['companies'][newid].get('nif'),'guardado incompleto no modifica ficha')
+   post(newco,'company_complete_save',name='Empresa nueva ficticia',nif='B12345678',contact='Responsable ficticio',emails='onboard@example.invalid',phone='922111112',sector='Servicios',address='Calle Ficticia 1',municipality='Arona',locality='Los Cristianos',postal_code='38650')
+   check(db()['companies'][newid]['address']=='Calle Ficticia 1','datos obligatorios persistidos sin exigir web')
+   check('Completar ficha empresarial' not in get(newco,'select_course').text,'desbloqueo tras completar datos')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))

@@ -49,7 +49,7 @@ function zip_bytes(array $files): string {$out='';$central='';$count=0;foreach($
 function post_hidden(string $action,array $params=[]): string {$s='<input type="hidden" name="csrf" value="'.h($_SESSION['csrf']).'"><input type="hidden" name="action" value="'.h($action).'">';foreach($params as $k=>$v)$s.='<input type="hidden" name="'.h($k).'" value="'.h($v).'">';return $s;}
 function input(string $k,string $label,$v='',string $type='text',bool $req=false): void {echo '<label>'.h($label).'<input name="'.h($k).'" type="'.h($type).'" value="'.h($v).'" '.($req?'required':'').'></label>';}
 function area(string $k,string $label,$v=''): void {echo '<label>'.h($label).'<textarea name="'.h($k).'" rows="3">'.h($v).'</textarea></label>';}
-function select_field(string $k,string $label,array $opts,$v=''): void {echo '<label>'.h($label).'<select name="'.h($k).'">';foreach($opts as $id=>$n)echo '<option value="'.h($id).'"'.((string)$id===(string)$v?' selected':'').'>'.h($n).'</option>';echo '</select></label>';}
+function select_field(string $k,string $label,array $opts,$v='',bool $required=false): void {echo '<label>'.h($label).'<select name="'.h($k).'"'.($required?' required':'').'>';foreach($opts as $id=>$n)echo '<option value="'.h($id).'"'.((string)$id===(string)$v?' selected':'').'>'.h($n).'</option>';echo '</select></label>';}
 function groups(array $c): array {return array_map(fn($g)=>$g['name'],$c['groups']);}
 function count_assigned(array $d,string $cid,string $eid): int {return count(array_filter($d['students'][$cid]??[],fn($s)=>$s['company']===$eid));}
 function set_profile(array &$e): void {$old=$e;foreach(['name','sector','emails','phone','contact','nif','address'] as $k)$e[$k]=field($k,500);if(array_key_exists('zone',$_POST))$e['zone']=field('zone',500);if(array_key_exists('trade_name',$_POST))$e['trade_name']=field('trade_name',500);if(array_key_exists('website',$_POST)){$web=field('website',500);if($web&&!company_web_valid($web))fail('Web: introduzca una URL HTTP o HTTPS válida');$e['website']=$web;}foreach(['map','route','location_source'] as $k)if(array_key_exists($k,$_POST)){$v=field($k,1000);if($v&&!location_safe_url($v))fail('URL de ubicación inválida');$e[$k]=$v;}if(array_key_exists('location_note',$_POST))$e['location_note']=field('location_note',500);if(array_key_exists('municipality',$_POST))$e=company_location_update($e,location_post($old));$e['zone']=$e['zone']??'';if(!$e['name'])fail('Nombre obligatorio');$kind=field('kind');if(!in_array($kind,['Empresa','Organismo','Asociación'],true))fail('Tipo incorrecto');$e['kind']=$kind;}
@@ -250,25 +250,27 @@ function location_canonical(array $v,array $cat):array{
  $l=location_catalogue_key((string)($v['locality']??''),array_keys($cat[$m]??[]));
  return ['municipality'=>$m,'locality'=>$l,'postal_code'=>trim((string)($v['postal_code']??''))];
 }
-function location_fields(array $record):void{
+function location_fields(array $record,bool $required=false):void{
  $cat=location_catalogue();$v=location_canonical($record,$cat);$m=$v['municipality'];$l=$v['locality'];$p=$v['postal_code'];
- if(!$cat){echo '<small>Catálogo postal no instalado: datos pendientes de validación.</small>';foreach(['municipality'=>'Municipio','locality'=>'Localidad','postal_code'=>'Código postal'] as $k=>$label)input($k,$label,$record[$k]??'');return;}
+ if(!$cat){echo '<small>Catálogo postal no instalado: datos pendientes de validación.</small>';foreach(['municipality'=>'Municipio','locality'=>'Localidad','postal_code'=>'Código postal'] as $k=>$label)input($k,$label,$record[$k]??'','text',$required);return;}
  echo '<div class="location-cascade" data-catalogue="'.h(json_encode($cat,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'"><div class="fields">';
  $ms=[''=>'Seleccione municipio']+array_combine(location_municipalities(),location_municipalities());if($m&&!isset($ms[$m]))$ms[$m]=$m.' (dato anterior)';
- select_field('municipality','Municipio',$ms,$m);
- $ls=[''=>'Seleccione localidad'];foreach($cat[$m]??[] as $key=>$v)$ls[$key]=$key;if($l&&!isset($ls[$l]))$ls[$l]=$l.' (dato anterior)';select_field('locality','Localidad',$ls,$l);
- $ps=[''=>'Seleccione código postal'];foreach($cat[$m][$l]??[] as $cp)$ps[$cp]=$cp;if($p&&!isset($ps[$p]))$ps[$p]=$p.' (dato anterior)';select_field('postal_code','Código postal',$ps,$p);
+ select_field('municipality','Municipio',$ms,$m,$required);
+ $ls=[''=>'Seleccione localidad'];foreach($cat[$m]??[] as $key=>$v)$ls[$key]=$key;if($l&&!isset($ls[$l]))$ls[$l]=$l.' (dato anterior)';select_field('locality','Localidad',$ls,$l,$required);
+ $ps=[''=>'Seleccione código postal'];foreach($cat[$m][$l]??[] as $cp)$ps[$cp]=$cp;if($p&&!isset($ps[$p]))$ps[$p]=$p.' (dato anterior)';select_field('postal_code','Código postal',$ps,$p,$required);
  echo '</div><small>Seleccione municipio, localidad y código postal. Los datos anteriores no reconocidos se conservan hasta que los corrija.</small></div>';
 }
-function location_validate(array $new,array $old=[]):void{
+function location_validate(array $new,array $old=[]):void{$err=location_error($new,$old);if($err!=='')fail($err);}
+function location_error(array $new,array $old=[]):string{
  $cat=location_catalogue();$new=location_canonical($new,$cat);$old=location_canonical($old,$cat);
  $m=$new['municipality'];$l=$new['locality'];$p=$new['postal_code'];
- if($p!==''&&!preg_match('/^[0-9]{5}$/D',$p))fail('Código postal: cinco dígitos');
- if($new===$old)return;
- if(!$cat)return;
- if(!$m&&($l||$p))fail('Seleccione primero el municipio');if($m&&!in_array($m,location_municipalities(),true))fail('Municipio no reconocido');
- if($l&&!isset($cat[$m][$l]))fail('La localidad «'.$l.'» no figura en el municipio «'.$m.'» del catálogo postal. Revise la selección.');
- if($p&&(!$l||!in_array($p,$cat[$m][$l]??[],true)))fail('El código postal '.$p.' no figura para «'.$l.'» en «'.$m.'». Revise la selección.');
+ if($p!==''&&!preg_match('/^[0-9]{5}$/D',$p))return 'Código postal: cinco dígitos';
+ if($new===$old)return '';
+ if(!$cat)return '';
+ if(!$m&&($l||$p))return 'Seleccione primero el municipio';if($m&&!in_array($m,location_municipalities(),true))return 'Municipio no reconocido';
+ if($l&&!isset($cat[$m][$l]))return 'La localidad «'.$l.'» no figura en el municipio «'.$m.'» del catálogo postal. Revise la selección.';
+ if($p&&(!$l||!in_array($p,$cat[$m][$l]??[],true)))return 'El código postal '.$p.' no figura para «'.$l.'» en «'.$m.'». Revise la selección.';
+ return '';
 }
 function location_post(array $old=[]):array{
  $v=[];foreach(['municipality','locality','postal_code'] as $k)$v[$k]=array_key_exists($k,$_POST)?field($k,100):($old[$k]??'');$v=location_canonical($v,location_catalogue());location_validate($v,$old);return $v;
@@ -391,4 +393,22 @@ function company_location_fields(array $e):void{
  else{if(!empty($e['zone'])&&location_norm($e['zone'])!==location_norm(company_zone_label($e))&&!in_array(location_norm($e['zone']),[location_norm((string)($e['municipality']??'')),location_norm((string)($e['locality']??''))],true))echo '<p class="notice">Referencia anterior pendiente de conciliar: '.h($e['zone']).'</p>';}
  location_fields($e);
  if(!empty($e['location_legacy']))echo '<details><summary>Referencias históricas de ubicación</summary><p>'.h(implode(' · ',(array)$e['location_legacy'])).'</p></details>';
+}
+
+
+/* Mandatory company onboarding, independent of the course and of optional marketing consent. */
+function company_required_fields():array{return ['name'=>'Razón social','nif'=>'NIF','sector'=>'Actividad o sector','contact'=>'Persona responsable','emails'=>'Correo profesional','phone'=>'Teléfono','address'=>'Dirección postal','municipality'=>'Municipio','locality'=>'Localidad','postal_code'=>'Código postal'];}
+function company_profile_issues(array $e):array{
+ $errors=[];foreach(company_required_fields() as $k=>$label){
+  $val=trim((string)($e[$k]??''));if($val===''||in_array(location_norm($val),['pendiente','por concretar','sin datos','no consta','desconocido','no disponible','n a'],true))$errors[$k]=$label.': obligatorio.';
+ }
+ if(!isset($errors['emails'])){$mails=preg_split('/[\s,;]+/',trim($e['emails']),-1,PREG_SPLIT_NO_EMPTY);if(!$mails||count(array_filter($mails,fn($m)=>filter_var($m,FILTER_VALIDATE_EMAIL)))!==count($mails))$errors['emails']='Correo profesional no válido.';}
+ if(!isset($errors['phone'])&&!preg_match('/^[+0-9(). -]{6,40}$/D',$e['phone']))$errors['phone']='Teléfono no válido.';
+ if(!isset($errors['nif'])&&(strlen($e['nif'])>30||!preg_match('/[0-9]/',$e['nif'])))$errors['nif']='Introduzca el identificador fiscal válido de la organización.';
+ if(!empty($e['website'])&&!company_web_valid($e['website']))$errors['website']='Web: introduzca una URL HTTP o HTTPS válida o deje el campo vacío.';
+ if(!array_intersect_key($errors,array_flip(['municipality','locality','postal_code']))){$err=location_error($e);if($err)$errors['postal_code']=$err;}
+ return $errors;
+}
+function company_onboarding_required(array $d,array $session):bool{
+ return ($session['role']??'')==='company'&&!empty($d['accounts'][$session['account']??'']['profile_required'])&& (bool)company_profile_issues($d['companies'][$session['company']??'']??[]);
 }
