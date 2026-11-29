@@ -14,7 +14,16 @@ $x=$d;$x['companies'][$id]['directory_state']='archive';check(!company_active($x
 $x=$d;$x['companies'][$id]['ever_assigned']=true;check((bool)company_trash_blockers($x,$id),'Historical assignment flag blocks');
 $x=$d;$x['company_course_history'][$id]['2024-2025']=true;check((bool)company_trash_blockers($x,$id),'Historical course assignment blocks');
 $x=$d;$x['students']['2025-2026']['student']=['company'=>$lid];check((bool)company_trash_blockers($x,$id),'Assigned student in another course blocks');
-foreach(['student_trash','student_move_history','attendance','attendance_history','gd_tracking','gd_tracking_history','company_followup','docs','signature_requests','accounts','invites','interest_evidence','campaign_permissions','campaigns','inbox','internal_messages','contact_agenda','contact_agenda_history','placement_alternatives','campaign_reminders','directory_offers','migration_archive','annual_responses'] as $key){
+foreach(['student_trash','student_move_history','attendance','attendance_history','gd_tracking','gd_tracking_history','company_followup','docs','signature_requests','accounts','invites','interest_evidence','campaign_permissions','inbox','internal_messages','contact_agenda','contact_agenda_history','placement_alternatives','campaign_reminders','annual_responses'] as $key){
  $x=$d;$x[$key]=['record'=>['company'=>$lid]];check((bool)company_trash_blockers($x,$id),'Protect linked '.$key);
 }
 echo "All trash eligibility checks completed.\n";
+
+$x=$d;
+$x['campaigns']['c']=['rows'=>[$lid=>['state'=>'pending'],'otra'=>['state'=>'sent']]];
+$x['directory_offers'][$cid][$id]=['offer'=>['requested'=>2]];
+$x['migration_archive'][$cid]['m']=['master'=>$id,'link_id'=>$lid];
+check(company_trash_blockers($x,$id)===[],'Campaigns offers and migration alone never block purge');
+company_purge_prospecting($x,$id);
+check(!isset($x['campaigns']['c']['rows'][$lid])&&isset($x['campaigns']['c']['rows']['otra']),'Remove only deleted company campaign row');
+check(!isset($x['directory_offers'][$cid][$id],$x['migration_archive'][$cid]['m']),'Remove deleted company prospecting records');
