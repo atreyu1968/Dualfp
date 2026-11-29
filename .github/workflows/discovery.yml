@@ -1,0 +1,27 @@
+name: Discovery integration
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, curl, iconv
+          coverage: none
+      - name: PHP syntax
+        run: |
+          php -l discovery.php
+          php -l ubuntu/discovery-worker.php
+          php -l tests/discovery_test.php
+      - name: Offline discovery tests
+        run: php tests/discovery_test.php
+      - name: Deployment syntax
+        run: bash -n update.sh ubuntu/install.sh ubuntu/backup-lib.sh
+      - name: JavaScript syntax
+        run: node --check app.js
