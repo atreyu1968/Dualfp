@@ -138,7 +138,7 @@ try{
 cs_assert(cs_tax_id('ES B-12345674')==='B12345674','corporate NIF normalization and checksum');
 cs_assert(cs_tax_id('B12345678')===''&&cs_tax_id('12345678Z')==='','invalid and personal identifiers excluded');
 $catalogue=location_catalogue();
-$town='Arona';$local='Los Cristianos';$cp=$catalogue[$town][$local][0]??null;
+$town='Arona';$local=location_catalogue_key('Los Cristianos',array_keys($catalogue[$town]??[]));$cp=$catalogue[$town][$local][0]??null;
 cs_assert(is_string($cp)&&preg_match('/^38[0-9]{3}$/D',$cp)===1,'postal catalogue fixture available');
 $org=['@type'=>'AccountingService','name'=>'Asesoría Ejemplo','legalName'=>'Gestión Ejemplo SL','taxID'=>'B12345674','email'=>'office@example.com','telephone'=>'+34 922 123 456','address'=>['streetAddress'=>'Calle Ejemplo 15','addressLocality'=>$local,'postalCode'=>$cp,'addressCountry'=>'ES'],'additionalProperty'=>[['@type'=>'PropertyValue','name'=>'Domicilio social','value'=>'Calle Fiscal 10, Madrid']]];
 $html='<script type="application/ld+json">'.json_encode($org,JSON_UNESCAPED_UNICODE).'</script>';
