@@ -16,7 +16,7 @@ function ps_candidate(array $r):?array{
 }
 function ps_action(array &$d,string $dir):string{
  require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme la decisión.');
- $refs=$_POST['references']??[field('reference',100)];if(!is_array($refs)||count($refs)<1||count($refs)>50)fail('Seleccione entre 1 y 50 candidatos.');$refs=array_values(array_unique($refs,SORT_STRING));$state=field('decision');if(!in_array($state,['reviewed','discarded','pending','import'],true))fail('Decisión no válida');
+ $refs=$_POST['references']??[field('reference',100)];if(!is_array($refs)||count($refs)<1||count($refs)>50)fail('Seleccione entre 1 y 50 candidatos.');foreach($refs as $ref)if(!is_string($ref))fail('Referencia no válida.');$refs=array_values(array_unique($refs,SORT_STRING));$state=field('decision');if(!in_array($state,['reviewed','discarded','pending','import'],true))fail('Decisión no válida');
  $db=ps_store($dir);if(!$db)fail('Repositorio BORME no disponible',409);
  $q=$db->prepare('SELECT payload FROM candidates WHERE reference=?');$validated=[];foreach($refs as $ref){if(!is_string($ref)||strlen($ref)>100)fail('Referencia no válida.');$q->execute([$ref]);$raw=$q->fetchColumn();$r=$raw?ps_candidate(json_decode($raw,true)??[]):null;if(!$r||$r['ref']!==$ref)fail('Candidato no válido',404);
  $validated[$ref]=$r;}
@@ -65,7 +65,7 @@ function ps_history_action(array &$d,string $dir):string{
  audit($d,'Investigación histórica BORME: '.$from.' / '.$until,$d['settings']['active']);flash('Intervalo guardado. Se procesará por bloques cuando la investigación esté autorizada.');return '?v=public_sources';
 }
 function ps_history_ui(array $d,string $dir):void{
- $job=[];$progress=[];foreach(['borme-history.json'=>'job','borme-history-progress.json'=>'progress'] as $name=>$key){$path=$dir.'/'.$name;if(is_file($path)&&filesize($path)<16384){$value=json_decode((string)file_get_contents($path),true);if(is_array($value))${key}=$value;}}
+ $job=[];$progress=[];foreach(['borme-history.json'=>'job','borme-history-progress.json'=>'progress'] as $name=>$key){$path=$dir.'/'.$name;if(is_file($path)&&filesize($path)<16384){$value=json_decode((string)file_get_contents($path),true);if(is_array($value)){if($key==='job')$job=$value;else $progress=$value;}}}
  echo '<section class="card"><h2>Investigación histórica</h2><p>Procesamiento de hasta 20 fechas por ejecución, después de la consulta reciente. Requiere autorización activa.</p>';
  if($job){echo '<p>Intervalo solicitado: '.h($job['from']??'').' a '.h($job['until']??'').'</p>';if(($progress['id']??null)===($job['id']??null)){echo '<p>'.(!empty($progress['complete'])?'Recorrido finalizado':'Siguiente fecha: '.h($progress['next']??'')).' · Procesadas: '.h((int)($progress['processed']??0)).' · Ya conocidas: '.h((int)($progress['cached']??0)).' · No disponibles: '.h((int)($progress['missing']??0)).'</p>';}else echo '<p>Pendiente de comenzar.</p>';}
  if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_history');input('from','Desde',$job['from']??'2009-01-01','date',true);input('until','Hasta',$job['until']??date('Y-m-d'),'date',true);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo sustituir el intervalo solicitado, conservando las publicaciones ya descargadas.</label>';end_form('Programar intervalo histórico');}
