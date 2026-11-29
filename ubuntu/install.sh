@@ -13,7 +13,7 @@ if [[ -f /etc/fpdual/config.php && -f /var/www/fpdual/index.php && -f /usr/local
 fi
 cd "$(dirname "$0")/.."
 apt-get update
-apt-get install -y apache2 libapache2-mod-php php-cli php-curl php-common php-mbstring ca-certificates unzip openssl poppler-utils python3 php-sqlite3
+apt-get install -y apache2 libapache2-mod-php php-cli php-curl php-common php-mbstring ca-certificates unzip openssl poppler-utils python3 php-sqlite3 wget
 for f in *.php ubuntu/*.php; do php -l "$f" >/dev/null; done
 bash ubuntu/landing-assets.sh --check-source
 bash tests/validate.sh
@@ -59,6 +59,24 @@ else
   echo 'Instalación existente: se mantienen la cuenta, las credenciales y los datos.'
 fi
 for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php discovery.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
+# Install the public postal reference catalogue on fresh installations too.
+# A failed download never removes a previously installed catalogue.
+(
+  POSTAL_WORK=$(mktemp -d)
+  trap 'rm -rf -- "$POSTAL_WORK"' EXIT
+  if wget -q --timeout=20 --tries=2 -O "$POSTAL_WORK/postal.csv" 'https://raw.githubusercontent.com/inigoflores/ds-codigos-postales-ine-es/master/data/codigos_postales_municipios_entidades.csv' &&
+     grep -q '^codigo_postal,municipio_id,municipio_nombre,' "$POSTAL_WORK/postal.csv"; then
+    { head -n 1 "$POSTAL_WORK/postal.csv"; grep -E '^38[0-9]{3},38[0-9]{3},' "$POSTAL_WORK/postal.csv" || true; } > "$POSTAL_WORK/postal-tenerife.csv"
+    if php -r 'define("FPDUAL_ENTRY",true);require "lib.php";$c=location_catalogue_read($argv[1]);foreach(["Arona","Adeje","Guía de Isora","Santiago del Teide"] as $m)if(empty($c[$m]))exit(1);' "$POSTAL_WORK/postal-tenerife.csv"; then
+      install -o root -g root -m 0644 "$POSTAL_WORK/postal-tenerife.csv" /var/www/fpdual/postal-tenerife.csv
+      echo 'Catálogo postal instalado.'
+    else
+      echo 'Aviso: catálogo postal incompleto; se conserva el anterior, si existe.' >&2
+    fi
+  else
+    echo 'Aviso: catálogo postal no disponible; la investigación geográfica requiere instalarlo posteriormente.' >&2
+  fi
+)
 if [[ ! -e /etc/apache2/sites-available/fpdual.conf ]]; then
   read -r -p 'Dominio del virtual host (sin https://): ' HOST </dev/tty
   [[ "$HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$ ]] || { echo 'Dominio inválido. Ejecute de nuevo el instalador.'; exit 1; }

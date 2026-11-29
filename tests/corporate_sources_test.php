@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 define('FPDUAL_ENTRY',true);
+require __DIR__.'/../lib.php';
 require __DIR__.'/../corporate_sources.php';
 function cs_assert(bool $ok,string $label):void{
  if(!$ok){fwrite(STDERR,"FAIL ".$label."\n");exit(1);}
@@ -133,3 +134,43 @@ try{
  if(is_dir($dir.'/corporate-history'))rmdir($dir.'/corporate-history');
  foreach(glob($dir.'/*')?:[] as $file)unlink($file);rmdir($dir);
 }
+
+cs_assert(cs_tax_id('ES B-12345674')==='B12345674','corporate NIF normalization and checksum');
+cs_assert(cs_tax_id('B12345678')===''&&cs_tax_id('12345678Z')==='','invalid and personal identifiers excluded');
+// Deterministic reference data only for tests; production still loads its installed catalogue.
+$postalFixture=tempnam(sys_get_temp_dir(),'dualfp-postal-');
+try{
+ file_put_contents($postalFixture,"codigo_postal,municipio_id,municipio_nombre,entidad_singular_nombre,nucleo_nombre\n38650,38006,Arona,Los Cristianos,Los Cristianos\n");
+ $catalogue=location_catalogue_read($postalFixture);
+}finally{unlink($postalFixture);}
+$town='Arona';$local=location_catalogue_key('Los Cristianos',array_keys($catalogue[$town]??[]));$cp=$catalogue[$town][$local][0]??null;
+cs_assert(is_string($cp)&&preg_match('/^38[0-9]{3}$/D',$cp)===1,'postal catalogue fixture available');
+$org=['@type'=>'AccountingService','name'=>'Asesoría Ejemplo','legalName'=>'Gestión Ejemplo SL','taxID'=>'B12345674','email'=>'office@example.com','telephone'=>'+34 922 123 456','address'=>['streetAddress'=>'Calle Ejemplo 15','addressLocality'=>$local,'postalCode'=>$cp,'addressCountry'=>'ES'],'additionalProperty'=>[['@type'=>'PropertyValue','name'=>'Domicilio social','value'=>'Calle Fiscal 10, Madrid']]];
+$html='<script type="application/ld+json">'.json_encode($org,JSON_UNESCAPED_UNICODE).'</script>';
+$company=['website'=>$base,'name'=>'Gestión Ejemplo SL','municipality'=>$town];
+$item=['url'=>$base,'result'=>['result'=>cs_collect($base,fn($url)=>$html,fn($url)=>true)]];
+$p=cs_enrichment_proposals($company,$item,$catalogue);
+cs_assert(($p['nif']['value']??'')==='B12345674'&&($p['trade_name']['value']??'')==='Asesoría Ejemplo','matched identity tax and trade name');
+cs_assert(($p['sector']['value']??'')==='Asesoría contable y fiscal','specific structured sector');
+cs_assert(($p['registered_address']['value']??'')==='Calle Fiscal 10, Madrid'&&($p['address']['value']??'')==='Calle Ejemplo 15','registered office kept separate');
+cs_assert(($p['locality']['value']??'')===$local&&($p['postal_code']['value']??'')===$cp&&!isset($p['municipality']),'consistent postal completion without overwrite');
+$other=$company;$other['name']='Otra entidad SL';$p2=cs_enrichment_proposals($other,$item,$catalogue);
+cs_assert(!isset($p2['nif'],$p2['trade_name'],$p2['sector'],$p2['address'],$p2['registered_address']),'unmatched identity not enriched');
+$other=$company;$other['address']='Dirección anterior';$p2=cs_enrichment_proposals($other,$item,$catalogue);
+cs_assert(!isset($p2['address'],$p2['locality'],$p2['postal_code']),'conflicting address blocks location proposals');
+$other=$company;$other['website']='https://example.net/';
+cs_assert(cs_enrichment_proposals($other,$item,$catalogue)===[]&&cs_site_proposals($other,$item,$catalogue)===[],'changed website invalidates proposals');
+$sites=cs_site_proposals($company,$item,$catalogue);$site=reset($sites);
+cs_assert(count($sites)===1&&$site['address']==='Calle Ejemplo 15','matched local business site');
+cs_assert($site['email']==='office@example.com'&&$site['phone']==='+34922123456','branch-specific contacts');
+cs_assert(str_contains($site['map'],'maps/search/?api=1')&&str_contains($site['route'],'maps/dir/?api=1'),'address-based map and directions');
+$other=$company;$other['sites']=$sites;
+cs_assert(cs_site_proposals($other,$item,$catalogue)===[],'existing site excluded');
+$org['address']=[$org['address'],array_replace($org['address'],['streetAddress'=>'Calle Ejemplo 16'])];
+$html='<script type="application/ld+json">'.json_encode($org,JSON_UNESCAPED_UNICODE).'</script>';
+$item['result']['result']=cs_collect($base,fn($url)=>$html,fn($url)=>true);
+$p=cs_enrichment_proposals($company,$item,$catalogue);$sites=cs_site_proposals($company,$item,$catalogue);
+cs_assert(!isset($p['address'],$p['locality'],$p['postal_code'])&&count($sites)===2,'multiple addresses not conflated with general contact');
+cs_assert(!array_filter($sites,fn($v)=>$v['email']!==''||$v['phone']!==''),'shared contact not assigned to multiple branches');
+cs_assert(!isset(cs_enrichment_proposals($company,$item,[])['address'])&&cs_site_proposals($company,$item,[])===[],'empty catalogue never guesses locations');
+echo "Corporate enrichment suite passed\n";
