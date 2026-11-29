@@ -7,14 +7,29 @@ function ds_municipalities():array{
  'Guía de Isora'=>['Guía de Isora','Playa San Juan','Alcalá','Chío'],
  'Santiago del Teide'=>['Santiago del Teide','Puerto de Santiago','Los Gigantes','Tamaimo']];
 }
+function ds_sector_catalog():array{
+ // Preserve previous sector keys and query strings so existing planned jobs remain idempotent.
+ return [
+ 'advisory'=>['Asesorías fiscales, contables y laborales',['asesoría fiscal contable laboral','gestoría administrativa','despacho de economistas','asesoría fiscal','asesoría contable','asesoría laboral','asesoría tributaria','asesoría de empresas','despacho de graduados sociales']],
+ 'employment'=>['Empleo y recursos humanos',['empresa de trabajo temporal','agencia de colocación','ETT','selección de personal','consultoría recursos humanos']],
+ 'property'=>['Inmobiliario y administración de fincas',['administrador de fincas','inmobiliaria','notaría','gestión de comunidades','administración de propiedades']],
+ 'hospitality'=>['Hostelería y alojamientos',['hotel','apartahotel','cadena hotelera','gestión hotelera','complejo turístico']],
+ 'commerce'=>['Comercio y distribución',['distribuidor mayorista','empresa de suministros','supermercado','distribución comercial','almacén mayorista']],
+ 'logistics'=>['Transporte y logística',['transporte de mercancías','operador logístico','almacén logístico','empresa de mensajería','distribución de mercancías']],
+ 'automotive'=>['Automoción y alquiler de vehículos',['taller mecánico','concesionario de vehículos','alquiler de coches','recambios automoción']],
+ 'management'=>['Gestorías especializadas',['gestoría de vehículos','gestoría mercantil','gestoría administrativa colegiada']],
+ 'legal'=>['Servicios jurídicos y registrales',['despacho de abogados','registro de la propiedad','registro mercantil']],
+ 'insurance'=>['Seguros',['correduría de seguros','agencia de seguros','oficina aseguradora']],
+ 'health'=>['Sanidad privada',['clínica privada','centro médico privado','clínica dental','laboratorio de análisis clínicos']],
+ 'public'=>['Organismos y empresas públicas',['ayuntamiento','organismo autónomo municipal','empresa pública municipal']],
+ 'agriculture'=>['Sector agrario y cooperativas',['cooperativa agrícola','empaquetadora de plátanos','comercializadora agrícola','empresa agrícola']]
+ ];
+}
 function ds_sectors():array{
- return ['advisory'=>['asesoría fiscal contable laboral','gestoría administrativa','despacho de economistas'],
- 'employment'=>['empresa de trabajo temporal','agencia de colocación'],
- 'property'=>['administrador de fincas','inmobiliaria','notaría'],
- 'hospitality'=>['hotel','apartahotel','cadena hotelera'],
- 'commerce'=>['distribuidor mayorista','empresa de suministros'],
- 'logistics'=>['transporte de mercancías','operador logístico'],
- 'automotive'=>['taller mecánico','concesionario de vehículos']];
+ $out=[];foreach(ds_sector_catalog() as $key=>$entry)$out[$key]=$entry[1];return $out;
+}
+function ds_sector_options():array{
+ $out=[];foreach(ds_sector_catalog() as $key=>$entry)$out[$key]=$entry[0];return $out;
 }
 function ds_plan(string $municipality,string $sector):array{
  $places=ds_municipalities();$sectors=ds_sectors();
@@ -286,6 +301,26 @@ function ds_admin_action(array &$d,string $dir):string{
    if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la titularidad de las webs.');
    $pairs=$_POST['discovery_pairs']??[];if(!is_array($pairs))throw new InvalidArgumentException('Selección no válida.');
    $count=ds_accept_web_batch($d,ds_store($dir),$pairs);flash($count.' webs incorporadas a fichas existentes.');
+  }elseif(in_array($mode,['quality_web','quality_corporate'],true)){
+   if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la investigación.');
+   $scope=field('scope');if(!in_array($scope,['all','selected'],true))throw new InvalidArgumentException('Ámbito no válido.');
+   $ids=$scope==='selected'?($_POST['discovery_company_ids']??[]):null;
+   if($ids!==null&&!is_array($ids))throw new InvalidArgumentException('Selección no válida.');
+   $selection=ds_quality_selection($d,field('quality_town'),field('quality_priority'),field('quality_missing'),$ids);
+   if($mode==='quality_web'){
+    $count=$selection['web']?ds_enqueue(ds_store($dir),ds_missing_web_queries($d,null,$selection['web'])):0;
+    flash($count.' consultas nuevas añadidas a la cola.');
+   }else{
+    cs_job_locked($dir,function()use($d,$dir,$selection){
+     if(cs_job_load($dir))throw new RuntimeException('Archive primero la investigación anterior tras revisar sus resultados.');
+     $job=cs_queue_new($d['companies'],$selection['corporate']);
+     if(!$job['items'])throw new RuntimeException('No hay fichas incompletas con web HTTPS compatible.');
+     $flag=$dir.'/corporate-enabled';if(is_link($flag))throw new RuntimeException('Autorización no válida.');
+     cs_job_save($dir,$job);
+     if(file_put_contents($flag,'authorized',LOCK_EX)===false)throw new RuntimeException('No se pudo autorizar la investigación.');chmod($flag,0600);
+    });
+    flash('Investigación corporativa de fichas filtradas planificada.');
+   }
   }elseif($mode==='missing_web'){
    if(field('confirm')!=='yes')throw new InvalidArgumentException('Confirme la planificación.');
    $town=field('municipality');if($town!==''&&!isset(ds_municipalities()[$town]))throw new InvalidArgumentException('Municipio no válido.');
@@ -305,7 +340,7 @@ function ds_admin_action(array &$d,string $dir):string{
  audit($d,'Prospección activa: '.$mode,$cid);return '?v=public_sources';
 }
 function ds_admin_ui(array $d,string $dir):void{
- require_admin();$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ require_admin();ds_quality_ui($d);$edit=empty($d['courses'][$d['settings']['active']]['closed']);
  echo '<section class="card"><h2>Prospección activa de nuevas empresas</h2><p>Brave Search API · Servicio externo opcional. Las consultas pueden generar costes. El límite cuenta intentos, no euros.</p>';
  try{$c=ds_config_read($dir);}catch(Throwable $e){echo '<p>Configuración privada no disponible.</p></section>';return;}
  echo '<p>'.($c['enabled']?'Búsquedas autorizadas':'Búsquedas desactivadas').' · Límite diario: '.h($c['daily_limit']).' · Clave '.($c['token']!==''?'configurada':'no configurada').'</p>';
@@ -320,7 +355,7 @@ function ds_admin_ui(array $d,string $dir):void{
   if($c['enabled']){form_start('ds_admin',['mode'=>'pause']);end_form('Pausar búsquedas');}
   form_start('ds_admin',['mode'=>'plan']);
   $towns=array_keys(ds_municipalities());select_field('municipality','Municipio',array_combine($towns,$towns));
-  select_field('sector','Sector',['advisory'=>'Asesorías','employment'=>'Empleo','property'=>'Inmobiliario y jurídico','hospitality'=>'Hostelería','commerce'=>'Comercio','logistics'=>'Logística','automotive'=>'Automoción']);
+  select_field('sector','Sector',ds_sector_options());
   echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Añadir las consultas a la cola. Si el servicio está autorizado, se ejecutarán automáticamente.</label>';end_form('Planificar búsquedas');
  }
  try{
@@ -666,4 +701,92 @@ function ds_research_batch_ui(array $d,PDO $db):void{
  if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación de las páginas seleccionadas.</label>';end_form('Investigar selección');}
  $base='?v=public_sources&amp;research_state='.h($filter).'&amp;research_page=';
  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+}
+
+function ds_quality_weights():array{
+ return ['name'=>10,'nif'=>10,'sector'=>10,'municipality'=>10,'locality'=>5,'address'=>10,'phone'=>15,'emails'=>15,'website'=>10,'sites'=>5];
+}
+function ds_quality_labels():array{
+ return ['name'=>'Razón social','nif'=>'NIF','sector'=>'Actividad','municipality'=>'Municipio','locality'=>'Localidad','address'=>'Dirección','phone'=>'Teléfono','emails'=>'Correo','website'=>'Web','sites'=>'Centro de trabajo'];
+}
+function ds_quality_present(array $p,string $key):bool{
+ $v=$p[$key]??null;
+ if($key==='sites'){
+  if(!is_array($v))return false;
+  foreach($v as $site)if(is_array($site)&&trim((string)($site['name']??''))!==''&&trim((string)($site['detail']??''))!=='')return true;
+  return false;
+ }
+ if(!is_string($v)||trim($v)==='')return false;
+ if($key==='municipality')return in_array($v,location_municipalities(),true);
+ if($key==='website')return company_web_valid($v);
+ if($key==='emails'){foreach(imp_mail($v) as $mail)if(filter_var($mail,FILTER_VALIDATE_EMAIL))return true;return false;}
+ if($key==='phone')return (bool)preg_match('/^(?:\+34|0034)?[6789][0-9]{8}$/D',preg_replace('/[ ().-]/','',$v));
+ return true;
+}
+function ds_quality(array $p):array{
+ $present=[];$missing=[];$supported=[];$score=0;$evidence=0;
+ foreach(ds_quality_weights() as $key=>$weight){
+  if(!ds_quality_present($p,$key)){$missing[]=$key;continue;}
+  $present[]=$key;$score+=$weight;
+  // Only an accepted field value that still matches the current value counts.
+  if($key==='sites')continue;
+  foreach($p['public_source_field_history']??[] as $h){
+   if(!is_array($h)||($h['field']??'')!==$key||!is_string($h['value']??null)||trim($h['value'])!==trim($p[$key])||empty($h['accepted_at'])||!is_string($h['url']??null)||!location_safe_url($h['url']))continue;
+   $supported[]=$key;$evidence+=$weight;break;
+  }
+ }
+ return ['score'=>$score,'evidence'=>$evidence,'present'=>$present,'missing'=>$missing,'supported'=>$supported,'priority'=>$score<50?'critical':($score<70?'high':($score<90?'medium':'low'))];
+}
+function ds_quality_rows(array $d,string $town,string $priority,string $missing):array{
+ $rows=[];
+ foreach($d['companies']??[] as $id=>$p){
+  if(!company_active($d,(string)$id)||($town!==''&&($p['municipality']??'')!==$town))continue;
+  $q=ds_quality($p);
+  if(($priority!==''&&$q['priority']!==$priority)||($missing!==''&&!in_array($missing,$q['missing'],true)))continue;
+  $rows[]=['id'=>$id,'name'=>$p['name']??'','town'=>$p['municipality']??'','quality'=>$q];
+ }
+ usort($rows,fn($a,$b)=>($a['quality']['score']<=>$b['quality']['score'])?:($a['quality']['evidence']<=>$b['quality']['evidence'])?:strnatcasecmp($a['name'],$b['name']));
+ return $rows;
+}
+function ds_quality_selection(array $d,string $town,string $priority,string $missing,?array $selected=null):array{
+ if(($town!==''&&!in_array($town,location_municipalities(),true))||!in_array($priority,['','critical','high','medium','low'],true)||($missing!==''&&!isset(ds_quality_labels()[$missing])))throw new InvalidArgumentException('Filtros no válidos.');
+ if($selected!==null){if(!$selected||count($selected)>50)throw new InvalidArgumentException('Seleccione entre 1 y 50 fichas.');foreach($selected as $id)if(!is_string($id))throw new InvalidArgumentException('Selección no válida.');}
+ $web=[];$corporate=[];
+ foreach(ds_quality_rows($d,$town,$priority,$missing) as $r){
+  $id=(string)$r['id'];if($r['quality']['score']===100||($selected!==null&&!in_array($id,$selected,true)))continue;
+  $p=$d['companies'][$id];$url=$p['website']??'';
+  if(trim((string)$url)===''){if(isset(ds_municipalities()[$p['municipality']??'']))$web[]=$id;}
+  else{try{cs_target($url);$corporate[]=$id;}catch(InvalidArgumentException $e){}}
+ }
+ return ['web'=>$web,'corporate'=>$corporate];
+}
+function ds_quality_ui(array $d):void{
+ $labels=ds_quality_labels();$priorities=[''=>'Todas','critical'=>'Muy alta','high'=>'Alta','medium'=>'Media','low'=>'Baja'];
+ $town=$_GET['quality_town']??'';$priority=$_GET['quality_priority']??'';$missing=$_GET['quality_missing']??'';
+ if(!is_string($town)||($town!==''&&!in_array($town,location_municipalities(),true)))$town='';
+ if(!is_string($priority)||!isset($priorities[$priority]))$priority='';
+ if(!is_string($missing)||($missing!==''&&!isset($labels[$missing])))$missing='';
+ $rows=ds_quality_rows($d,$town,$priority,$missing);
+ $edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ $filters=['quality_town'=>$town,'quality_priority'=>$priority,'quality_missing'=>$missing];
+ echo '<section class="card"><h2>Calidad del directorio empresarial</h2><p>Completitud ponderada y respaldo mediante aceptación registrada del valor vigente. No acreditan por sí solos la veracidad ni la disponibilidad de plazas.</p>';
+ echo '<form method="get"><input type="hidden" name="v" value="public_sources">';
+ $towns=location_municipalities();select_field('quality_town','Municipio',[''=>'Todos']+array_combine($towns,$towns),$town);
+ select_field('quality_priority','Prioridad',$priorities,$priority);select_field('quality_missing','Campo pendiente',[''=>'Todos']+$labels,$missing);
+ echo '<button>Filtrar calidad</button></form>';
+ if($edit){foreach(['quality_web'=>'Buscar webs de todas las fichas filtradas','quality_corporate'=>'Investigar webs de todas las fichas filtradas'] as $mode=>$label){form_start('ds_admin',$filters+['mode'=>$mode,'scope'=>'all']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo esta investigación de fichas incompletas según los filtros, en todas las páginas y con los límites existentes.</label>';end_form($label);}}
+ if($edit){
+  form_start('ds_admin',$filters+['scope'=>'selected']);
+  select_field('mode','Operación para las fichas marcadas',['quality_web'=>'Buscar página web','quality_corporate'=>'Investigar web conocida']);
+  echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';
+ }
+ $page=max(1,min(100000,(int)($_GET['quality_page']??1)));echo '<p>'.h(count($rows)).' fichas activas coincidentes.</p><div class="scroll"><table><thead><tr>'.($edit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Municipio</th><th>Completitud</th><th>Respaldo sobre 100</th><th>Prioridad</th><th>Campos pendientes</th></tr></thead><tbody>';
+ foreach(array_slice($rows,($page-1)*50,50) as $r){
+  $q=$r['quality'];echo '<tr>'.($edit?'<td>'.($q['score']<100?'<input type="checkbox" name="discovery_company_ids[]" value="'.h($r['id']).'" aria-label="Seleccionar '.h($r['name']).'">':'—').'</td>':'').'<td>'.h($r['name']).'</td><td>'.h($r['town']).'</td><td>'.h($q['score']).'%</td><td>'.h($q['evidence']).'%</td><td>'.h($priorities[$q['priority']]).'</td><td>'.h(implode(', ',array_map(fn($k)=>$labels[$k],$q['missing']))).'</td></tr>';
+ }
+ echo '</tbody></table></div>';
+ if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación de las fichas marcadas mediante la operación elegida.</label>';end_form('Investigar selección');}
+ $base='?v=public_sources&amp;quality_town='.rawurlencode($town).'&amp;quality_priority='.rawurlencode($priority).'&amp;quality_missing='.rawurlencode($missing).'&amp;quality_page=';
+ if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+ echo '</section>';
 }
