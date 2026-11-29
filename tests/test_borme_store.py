@@ -42,7 +42,7 @@ class StoreTest(unittest.TestCase):
             other.close()
 
     def test_interruption(self):
-        with patch.object(b,"get",return_value=json.dumps({"data":[ID,ID2]}).replace('"data": [','"data": {"items": [').replace(']}',']}}')):
+        with patch.object(b,"get",return_value=json.dumps({"data":{"items":[ID,ID2]}})):
             with patch.object(b,"read_document",side_effect=[(TEXT,SOURCE,True),RuntimeError("network interrupted")]):
                 with self.assertRaises(RuntimeError):
                     b.scan_day(self.db,DAY)
