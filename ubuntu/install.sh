@@ -13,7 +13,7 @@ if [[ -f /etc/fpdual/config.php && -f /var/www/fpdual/index.php && -f /usr/local
 fi
 cd "$(dirname "$0")/.."
 apt-get update
-apt-get install -y apache2 libapache2-mod-php php-cli php-curl php-common php-mbstring ca-certificates unzip openssl poppler-utils
+apt-get install -y apache2 libapache2-mod-php php-cli php-curl php-common php-mbstring ca-certificates unzip openssl poppler-utils python3 php-sqlite3
 for f in *.php ubuntu/*.php; do php -l "$f" >/dev/null; done
 bash ubuntu/landing-assets.sh --check-source
 bash tests/validate.sh
@@ -58,7 +58,7 @@ if [[ ! -e /etc/fpdual/config.php ]]; then
 else
   echo 'Instalación existente: se mantienen la cuenta, las credenciales y los datos.'
 fi
-for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
+for file in index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess; do install -o root -g root -m 0644 "$file" /var/www/fpdual/; done
 if [[ ! -e /etc/apache2/sites-available/fpdual.conf ]]; then
   read -r -p 'Dominio del virtual host (sin https://): ' HOST </dev/tty
   [[ "$HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$ ]] || { echo 'Dominio inválido. Ejecute de nuevo el instalador.'; exit 1; }
@@ -82,8 +82,12 @@ fi
 install -d -m 0755 /usr/local/lib/fpdual
 install -m 0644 ubuntu/worker.php /usr/local/lib/fpdual/worker.php
 install -m 0644 ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer /etc/systemd/system/
+install -m 0644 tools/borme_candidates.py ubuntu/borme-worker.py /usr/local/lib/fpdual/
+install -m 0644 ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now fpdual-worker.timer
+# The timer does no research until the administrator authorizes it in DualFP.
+systemctl enable --now fpdual-borme.timer
 cat <<'EOF' 
 Instalación de archivos completada. No se han borrado datos existentes.
 El acceso web exige HTTPS; si no se ha configurado aún, prepare certificado o proxy de confianza (consulte README.md).
