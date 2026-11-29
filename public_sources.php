@@ -16,19 +16,37 @@ function ps_candidate(array $r):?array{
 }
 function ps_action(array &$d,string $dir):string{
  require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme la decisión.');
- $ref=field('reference',100);$state=field('decision');if(!in_array($state,['reviewed','discarded','pending'],true))fail('Decisión no válida');
+ $refs=$_POST['references']??[field('reference',100)];if(!is_array($refs)||count($refs)<1||count($refs)>50)fail('Seleccione entre 1 y 50 candidatos.');$refs=array_values(array_unique($refs,SORT_STRING));$state=field('decision');if(!in_array($state,['reviewed','discarded','pending'],true))fail('Decisión no válida');
  $db=ps_store($dir);if(!$db)fail('Repositorio BORME no disponible',409);
- $q=$db->prepare('SELECT payload FROM candidates WHERE reference=?');$q->execute([$ref]);$raw=$q->fetchColumn();$r=$raw?ps_candidate(json_decode($raw,true)??[]):null;if(!$r||$r['ref']!==$ref)fail('Candidato no válido',404);
- $d['public_source_reviews'][$ref]=['state'=>$state,'at'=>date(DATE_ATOM),'source'=>$r['source'],'name'=>$r['name']];
- audit($d,'Revisión fuente pública: '.$state,$d['settings']['active']);flash('Decisión guardada. No se ha modificado el directorio.');return '?v=public_sources';
+ $q=$db->prepare('SELECT payload FROM candidates WHERE reference=?');$validated=[];foreach($refs as $ref){if(!is_string($ref)||strlen($ref)>100)fail('Referencia no válida.');$q->execute([$ref]);$raw=$q->fetchColumn();$r=$raw?ps_candidate(json_decode($raw,true)??[]):null;if(!$r||$r['ref']!==$ref)fail('Candidato no válido',404);
+ $validated[$ref]=$r;}foreach($validated as $ref=>$r){$d['public_source_reviews'][$ref]=['state'=>$state,'at'=>date(DATE_ATOM),'source'=>$r['source'],'name'=>$r['name']];}
+ audit($d,'Revisión fuente pública: '.$state,$d['settings']['active']);flash(count($validated).' decisiones guardadas. No se ha modificado el directorio.');return '?v=public_sources';
 }
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
  try{$db=ps_store($dir);if(!$db){echo '<p>Repositorio pendiente de preparación. Se necesita el archivo privado borme.sqlite y la extensión PDO SQLite.</p></section></div>';return;}
- $count=(int)$db->query('SELECT COUNT(*) FROM candidates')->fetchColumn();$days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();$page=max(1,min(100000,(int)($_GET['page']??1)));$q=$db->prepare('SELECT payload FROM candidates ORDER BY day DESC,reference DESC LIMIT 50 OFFSET ?');$q->bindValue(1,($page-1)*50,PDO::PARAM_INT);$q->execute();
- echo '<p>'.h($days).' días procesados · '.h($count).' anuncios candidatos. Página '.h($page).'.</p><p>Los candidatos revisados o descartados conservan su estado. Esta pantalla no importa fichas.</p>';
- $index=imp_index($d['companies']);echo '<div class="scroll"><table><thead><tr><th>Empresa</th><th>Domicilio social</th><th>Fuente</th><th>Coincidencias</th><th>Revisión</th></tr></thead><tbody>';
- while($raw=$q->fetchColumn()){$r=ps_candidate(json_decode($raw,true)??[]);if(!$r)continue;$ref=$r['ref'];$matches=imp_matches($index,['name'=>$r['name'],'zone'=>$r['town'],'municipality'=>$r['town']]);$state=$d['public_source_reviews'][$ref]['state']??'pending';echo '<tr><td>'.h($r['name']).'</td><td>'.h($r['address'].' · '.$r['town']).'</td><td><a href="'.h($r['source']).'" target="_blank" rel="noopener noreferrer">'.h($ref).'</a></td><td>'.h(count($matches)).' posibles coincidencias</td><td>'.h(['pending'=>'Pendiente','reviewed'=>'Revisada','discarded'=>'Descartada'][$state]??'Pendiente');if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_review',['reference'=>$ref]);select_field('decision','Decisión',['pending'=>'Pendiente','reviewed'=>'Revisada','discarded'=>'Descartada'],$state);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form('Guardar');}echo '</td></tr>';}
- echo '</tbody></table></div><div class="actions">';if($page>1)echo '<a href="?v=public_sources&amp;page='.($page-1).'">Anterior</a> ';if($page*50<$count)echo '<a href="?v=public_sources&amp;page='.($page+1).'">Siguiente</a>';echo '</div>';
+ $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
+ $page=max(1,min(100000,(int)($_GET['page']??1)));$states=['pending'=>'Pendientes','reviewed'=>'Revisadas','discarded'=>'Descartadas','all'=>'Todas'];
+ $filter=(string)($_GET['state']??'pending');if(!isset($states[$filter]))$filter='pending';
+ $town=(string)($_GET['town']??'');$towns=['','Arona','Adeje','Guía de Isora','Santiago del Teide'];if(!in_array($town,$towns,true))$town='';
+ $search=substr(trim((string)($_GET['q']??'')),0,150);$match=(string)($_GET['match']??'all');if(!in_array($match,['all','new','known'],true))$match='all';
+ $from=(string)($_GET['from']??'');$until=(string)($_GET['until']??'');foreach(['from','until'] as $k)if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$$k))$$k='';
+ $params=[];$where=[];if($from!==''){$where[]='day>=?';$params[]=$from;}if($until!==''){$where[]='day<=?';$params[]=$until;}
+ $q=$db->prepare('SELECT payload,day FROM candidates'.($where?' WHERE '.implode(' AND ',$where):'').' ORDER BY day DESC,reference DESC');$q->execute($params);
+ $index=imp_index($d['companies']);$rows=[];$count=0;
+ while($entry=$q->fetch(PDO::FETCH_ASSOC)){$r=ps_candidate(json_decode($entry['payload'],true)??[]);if(!$r)continue;$ref=$r['ref'];$state=$d['public_source_reviews'][$ref]['state']??'pending';
+ if($filter!=='all'&&$state!==$filter)continue;if($town!==''&&$r['town']!==$town)continue;if($search!==''&&!str_contains(location_norm($r['name']),location_norm($search)))continue;
+ $matches=imp_matches($index,['name'=>$r['name'],'zone'=>$r['town'],'municipality'=>$r['town']]);if(($match==='known'&&!$matches)||($match==='new'&&$matches))continue;
+ if($count>=($page-1)*50&&count($rows)<50)$rows[]=[$r,$state,count($matches),$entry['day']];$count++;}
+ echo '<form method="get" class="card"><input type="hidden" name="v" value="public_sources"><div class="grid">';
+ select_field('state','Estado',$states,$filter);select_field('town','Municipio',array_combine($towns,array_map(fn($t)=>$t?:'Todos',$towns)),$town);
+ input('q','Razón social',$search);input('from','Desde',$from,'date');input('until','Hasta',$until,'date');select_field('match','Coincidencias',['all'=>'Todas','new'=>'Sin coincidencia','known'=>'Posible coincidencia'],$match);echo '</div><button type="submit">Filtrar</button> <a href="?v=public_sources">Restablecer</a></form>';
+ echo '<p>'.h($days).' días procesados · '.h($count).' candidatos coincidentes con los filtros. Página '.h($page).'.</p>';
+ $canEdit=empty($d['courses'][$d['settings']['active']]['closed']);if($canEdit)form_start('ps_review');
+ echo '<div class="scroll"><table><thead><tr>'.($canEdit?'<th>Seleccionar</th>':'').'<th>Empresa</th><th>Domicilio social</th><th>Fecha y fuente</th><th>Coincidencias</th><th>Revisión</th></tr></thead><tbody>';
+ foreach($rows as [$r,$state,$matches,$day]){echo '<tr>';if($canEdit)echo '<td><input type="checkbox" name="references[]" value="'.h($r['ref']).'" aria-label="Seleccionar '.h($r['name']).'"></td>';echo '<td>'.h($r['name']).'</td><td>'.h($r['address'].' · '.$r['town']).'</td><td>'.h($day).' <a href="'.h($r['source']).'" target="_blank" rel="noopener noreferrer">'.h($r['ref']).'</a></td><td>'.h($matches).' posibles coincidencias</td><td>'.h($states[$state]??'Pendiente').'</td></tr>';}
+ echo '</tbody></table></div>';if($canEdit){select_field('decision','Decisión para la selección',['reviewed'=>'Revisadas','discarded'=>'Descartadas','pending'=>'Volver a pendientes']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la decisión para los candidatos seleccionados.</label>';end_form('Guardar decisiones');}
+ $link='?'.http_build_query(['v'=>'public_sources','state'=>$filter,'town'=>$town,'q'=>$search,'from'=>$from,'until'=>$until,'match'=>$match]);echo '<div class="actions">';if($page>1)echo '<a href="'.h($link.'&page='.($page-1)).'">Anterior</a> ';if($page*50<$count)echo '<a href="'.h($link.'&page='.($page+1)).'">Siguiente</a>';echo '</div>';
+
  }catch(Throwable $e){echo '<p class="notice">No se pudo consultar el repositorio BORME. Compruebe su esquema y permisos.</p>';}echo '</section></div>';
 }
