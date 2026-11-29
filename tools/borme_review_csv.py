@@ -23,8 +23,10 @@ def convert(rows, approved):
             raise ValueError("Invalid BORME reference")
         ident = ref.split(":")[0]
         url = "https://www.boe.es/diario_borme/txt.php?id="+ident
-        if r["fuente"] != url:
+        pdf_pattern = r"https://www\.boe\.es/borme/dias/\d{4}/\d{2}/\d{2}/pdfs/"+re.escape(ident)+r"\.pdf"
+        if r["fuente"] != url and not re.fullmatch(pdf_pattern,r["fuente"]):
             raise ValueError("Unexpected source")
+        url = r["fuente"]
         name = safe(r["denominacion"],500)
         town = TOWNS[norm(r["municipio"])]
         address = safe(r["domicilio_social"],500)
