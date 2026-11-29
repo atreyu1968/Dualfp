@@ -22,7 +22,7 @@ try{
  ds_research_run($db,$dir,function($url)use($dir){
   $policy=cs_policy($url,fn($page)=>cs_fetch($page,true));
   return cs_collect_cached($dir,$url,fn($page)=>cs_fetch($page),$policy);
- },5);
+ },20);
  $c=ds_private_config($dir);if(!$c)exit(0);
  // A changed or revoked configuration stops the current batch before the next request.
  $authorized=fn()=>ds_private_config($dir)===$c;
