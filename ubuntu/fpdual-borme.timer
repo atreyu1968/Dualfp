@@ -2,9 +2,9 @@
 Description=Daily DualFP BORME prospecting
 
 [Timer]
-OnCalendar=*-*-* 09:30:00 Atlantic/Canary
+OnCalendar=*-*-* *:*:00
 Persistent=true
-RandomizedDelaySec=300
+AccuracySec=5s
 Unit=fpdual-borme.service
 
 [Install]
