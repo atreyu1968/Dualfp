@@ -119,6 +119,12 @@ function cs_structured(string $html):array{
     foreach(['streetAddress','postalCode','addressLocality','addressRegion','addressCountry'] as $k){$v=cs_text($address[$k]??null,250);if($v!=='')$a[$k]=$v;}
     if($a)$row['addresses'][]=$a;
    }
+   $props=$node['additionalProperty']??[];
+   if(is_array($props)&&!array_is_list($props))$props=[$props];
+   if(is_array($props))foreach(array_slice($props,0,20) as $prop){
+    if(!is_array($prop)||!in_array(cs_identity_key(cs_text($prop['name']??null,100)),['domiciliosocial','registeredoffice','registeredaddress'],true))continue;
+    $v=cs_text($prop['value']??null,500);if($v!=='')$row['registered_addresses'][]=$v;
+   }
    if($row)$out[hash('sha256',json_encode($row,JSON_INVALID_UTF8_SUBSTITUTE))]=$row;
   }
   if(isset($node['@graph']))$walk($node['@graph'],$depth+1);
@@ -396,7 +402,7 @@ function cs_enrichment_proposals(array $company,array $item):array{
  if(!empty($company['directory_state'])||($company['website']??'')!==($item['url']??null)||empty($item['url']))return $out;
  $names=[];foreach(['name','trade_name'] as $k){$v=cs_identity_key((string)($company[$k]??''));if($v!=='')$names[]=$v;}
  $existingTax=cs_tax_id((string)($company['nif']??''));
- $values=['trade_name'=>[],'nif'=>[]];$addresses=[];$catalogue=location_catalogue();
+ $values=['trade_name'=>[],'nif'=>[],'sector'=>[],'registered_address'=>[]];$addresses=[];$catalogue=location_catalogue();
  foreach($item['result']['result']['pages']??[] as $url=>$page){
   if(cs_same_host_url($item['url'],$url)===null)continue;
   foreach($page['organizations']??[] as $org){
@@ -405,6 +411,13 @@ function cs_enrichment_proposals(array $company,array $item):array{
    $legal=cs_identity_key((string)($org['legalName']??''));$name=cs_identity_key((string)($org['name']??''));
    if(!($existingTax!==''&&isset($taxes[$existingTax]))&&!in_array($legal,$names,true)&&!in_array($name,$names,true))continue;
    foreach(array_keys($taxes) as $v)$values['nif'][$v][$url]=true;
+   $sectorMap=['AccountingService'=>'Asesoría contable y fiscal','EmploymentAgency'=>'Empleo y recursos humanos','LegalService'=>'Servicios jurídicos','RealEstateAgent'=>'Servicios inmobiliarios','FinancialService'=>'Servicios financieros','Hotel'=>'Hostelería y turismo','Store'=>'Comercio'];
+   $specific=[];foreach($org['types']??[] as $type)if(isset($sectorMap[$type]))$specific[$sectorMap[$type]]=true;
+   if(!$specific&&in_array('ProfessionalService',$org['types']??[],true))$specific['Servicios profesionales']=true;
+   foreach(array_keys($specific) as $v)$values['sector'][$v][$url]=true;
+   // A registered address requires an explicit legal label, not a generic contact address.
+   foreach($org['registered_addresses']??[] as $v)if(is_string($v)&&trim($v)!=='')$values['registered_address'][$v][$url]=true;
+
    $v=cs_text($org['name']??null,250);
    if($v!==''&&$legal!==''&&$name!==$legal)$values['trade_name'][$v][$url]=true;
    foreach($org['addresses']??[] as $address){
