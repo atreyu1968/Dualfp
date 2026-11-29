@@ -62,3 +62,6 @@ Prueba Chromium de selección global de 34 fichas, incluyendo las de la segunda 
 
 ## Aprobación de propuestas y alta obligatoria
 Se añade selección global mediante casilla, selección de todos los campos de una propuesta y aprobación masiva de fichas seleccionadas previa comprobación expresa de fuentes. El servidor separa datos válidos de incompatibles y devuelve incidencias sin abandonar la pantalla. Las propuestas obsoletas se rechazan. El alta pública exige datos esenciales y la activación de nuevas cuentas empresariales obliga a completar los pendientes antes de acceder al portal. Pendiente CI y comprobación en producción.
+
+## Prospección territorial
+Ocho líneas iniciales, ampliaciones acotadas, verificaciones individuales y almacenamiento persistente. Pruebas de ámbito territorial, deduplicación, marcas relacionadas, presupuesto, permisos, preparación sin API, importación real con fuente, mapa y centro de trabajo, y navegador con respuestas simuladas. El límite cuenta peticiones, no euros; no se ha utilizado una API real. Pendiente CI definitiva.

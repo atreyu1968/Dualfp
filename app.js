@@ -274,7 +274,7 @@ for(const root of document.querySelectorAll('[data-tp-root]')){
   if(running)return;if(!confirm.checked){status.textContent='Autorice las peticiones restantes.';return;}
   running=true;halt=false;start.disabled=true;stop.disabled=false;confirm.disabled=true;
   try{while(!halt){
-   const b=new URLSearchParams({action:'tp_step',csrf:root.dataset.csrf,job:root.dataset.job,revision});
+   const b=new URLSearchParams({action:'tp_step',csrf:root.dataset.csrf,job:root.dataset.job,revision,confirm:'yes'});
    const previous=status.textContent;let sec=0;status.textContent='Consultando: '+previous;
    const tick=setInterval(()=>{sec++;count.textContent='Tiempo de la petición: '+sec+' s';},1000);
    let r;try{const res=await fetch(location.href,{method:'POST',body:b,credentials:'same-origin',cache:'no-store',redirect:'error'});r=await res.json();if(!res.ok)throw new Error(r.error||'HTTP '+res.status);}finally{clearInterval(tick);}

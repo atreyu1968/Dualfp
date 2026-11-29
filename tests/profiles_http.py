@@ -314,9 +314,18 @@ with tempfile.TemporaryDirectory() as td:
    post(a,'tp_create',municipality='Arona',locality='Los Cristianos',sector='Asesorías',profile='advisory',budget=20,confirm='yes')
    d=db();job=next(iter(d['territorial_prospecting'].values()))
    check(len(job['plan'])==8 and job['budget']==20 and job['history']==[],'plan persistido sin consumo API')
-   post(a,'tp_step',expect=409,job=job['id'],revision=job['revision'])
+   post(a,'tp_step',expect=400,job=job['id'],revision=job['revision'])
+   post(a,'tp_step',expect=409,job=job['id'],revision=job['revision'],confirm='yes')
    check(next(iter(db()['territorial_prospecting'].values()))['history']==[],'sin clave no se consume presupuesto')
    post(a,'tp_create',expect=409,municipality='Arona',locality='',sector='ETT',profile='ett',budget=20,confirm='yes')
+   # Seed a synthetic cited candidate and test actual import without a provider.
+   d=db();owner=next(iter(d['territorial_prospecting']));candidate={'name':'Prospección territorial ficticia SL','trade_name':'','nif':'','zone':'Arona · Los Cristianos','municipality':'Arona','locality':'Los Cristianos','postal_code':'38650','address':'Calle de prueba 99','sector':'Asesoría','phone':'922333333','emails':'info@prospect-example.invalid','website':'https://prospect-example.invalid','source':'https://prospect-example.invalid/contacto','kind':'Empresa','contact':''}
+   d['territorial_prospecting'][owner]['rows']={'fake':{'data':candidate,'sources':[candidate['source']],'duplicates':[],'related':[],'verified':False,'imported':False}}
+   (data/'data.json').write_text(json.dumps(d))
+   post(a,'tp_import',job=job['id'],revision=job['revision'],confirm='yes',**{'selected[]':'fake'})
+   d=db();record=next(e for e in d['companies'].values() if e['name']==candidate['name'])
+   check(record['research_source']==candidate['source'] and record['sites'] and record['map'],'importación territorial con fuente, mapa y centro de trabajo')
+   check(d['territorial_prospecting'][owner]['rows']['fake']['imported'],'candidata importada queda registrada')
    post(a,'tp_discard',job=job['id'],confirm='yes')
    check(not db()['territorial_prospecting'],'descartar explícitamente cierra investigación')
    # Change only the isolated fixture, preserving the existing password hash.

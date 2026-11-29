@@ -131,6 +131,18 @@ const check=(ok,message)=>{assert.ok(ok,message);console.log('OK '+message);};
     success=true;
     await Promise.all([p.waitForNavigation(),button.click()]);
     check(p.url()===base+'?v=web_prospecting'&&requests===2&&targets[1]===expectedUrl,'Redirección 303 devuelve al listado sin reenviar POST');
+    await visit(p,'territorial_prospecting');
+    const tf=p.locator('form:has(input[name=action][value=tp_create])');
+    await tf.locator('[name=municipality]').selectOption('Arona');await tf.locator('[name=locality]').fill('Los Cristianos');
+    await tf.locator('[name=sector]').fill('Asesorías');await tf.locator('[name=profile]').selectOption('advisory');await tf.locator('[name=budget]').fill('8');await tf.locator('[name=confirm]').check();
+    await Promise.all([p.waitForNavigation(),tf.locator('button[type=submit]').click()]);
+    const tr=p.locator('[data-tp-root]');check(await tr.count()===1,'Investigación territorial preparada');
+    let tpCalls=0;const tpMock=async route=>{const req=route.request(),b=new URLSearchParams(req.postData()||'');if(req.method()==='POST'&&b.get('action')==='tp_step'){tpCalls++;await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({state:'Finalizada',done:1,budget:8,new:2,known:1,verified:0,revision:'test',next:'',stop:true})});}else await route.continue();};
+    await p.route('**/*',tpMock);
+    await tr.locator('[data-tp-confirm]').check();await tr.locator('[data-tp-start]').click();
+    await tr.locator('[data-tp-status]').filter({hasText:'Finalizada'}).waitFor({state:'visible'});
+    check(tpCalls===1&&(await tr.locator('[data-tp-count]').innerText()).includes('2 nuevas'),'Avance territorial visible y presupuesto respetado sin API');
+    await p.unroute('**/*',tpMock);
    }
    await ctx.close();
   }
