@@ -2218,6 +2218,24 @@ function aq_action(string $action,array &$d):string{
   if(field('resume')==='yes'){$b=aq_budget_state($d,$owner,date('Y-m-d'));$b['empty_streak']=0;$d['directory_quality_budget'][$owner]=$b;}
   flash('Límite diario guardado. Las consultas ya efectuadas no se reinician.');return '?v=directory_quality';
  }
+ if($action==='aq_discard_fields'||$action==='aq_correct_field'){
+  if(!company_active($d,$mid)||!$r||($r['state']??'')!=='Pendiente de revisión'||!hash_equals((string)$r['snapshot'],field('revision')))fail('La propuesta ha cambiado. Recargue la ficha.',409);
+  if(field('confirm')!=='yes')fail('Confirme la revisión manual.');
+  $key=field('proposal_field');if(!isset(aq_fields()[$key],$r['patch'][$key]))fail('Campo no disponible.');
+  if($action==='aq_discard_fields'){
+   $d['directory_quality'][$mid]['discarded_fields'][]=['field'=>$key,'value'=>$r['patch'][$key],'source'=>$r['sources'][$key]??$r['source']??'','at'=>date(DATE_ATOM),'actor'=>ai_owner()];
+   unset($d['directory_quality'][$mid]['patch'][$key],$d['directory_quality'][$mid]['blocked'][$key]);
+   if(!$d['directory_quality'][$mid]['patch'])$d['directory_quality'][$mid]['state']='Revisada';
+   audit($d,'Campo propuesto descartado: '.$key,$cid,$mid);flash('Campo descartado. Se conservan las demás propuestas.');return $back;
+  }
+  $value=field('corrected_value',1000);$source=field('corrected_source',1000);
+  if(aq_blank($value)||!aw_url($source))fail('Introduzca un valor y una URL de fuente válidos.');
+  $d['directory_quality'][$mid]['patch'][$key]=$value;$d['directory_quality'][$mid]['sources'][$key]=$source;
+  $res=aq_apply_core($d,$mid,field('revision'),[$key],false);
+  if($res['status']!==200){$d['directory_quality'][$mid]=$r;fail($res['error']??(implode(' · ',array_values($res['blocked']??[]))?:'No se pudo incorporar el dato corregido.'),(int)$res['status']);}
+  $d['directory_quality'][$mid]['manual_corrections'][]=['field'=>$key,'original'=>$r['patch'][$key],'original_source'=>$r['sources'][$key]??$r['source']??'','corrected'=>$value,'source'=>$source,'at'=>date(DATE_ATOM),'actor'=>ai_owner()];
+  flash('Dato corregido e incorporado sin consultar la API.');return $back;
+ }
  if($action==='aq_discard'){if(!company_active($d,$mid)||!$r||($r['state']??'')!=='Pendiente de revisión'||!hash_equals((string)$r['snapshot'],field('revision')))fail('La propuesta ha cambiado',409);$d['directory_quality'][$mid]['state']='Descartada';return $back;}
  if($action!=='aq_apply'||field('confirm')!=='yes')fail('Confirme los datos revisados.');
  $fields=$_POST['fields']??[];if(!is_array($fields))fail('Selección no válida.');
@@ -2241,7 +2259,13 @@ function aq_review_ui(array $d,string $mid,bool $list=false):void{
  location_anchor($r['source'],'Comprobar fuente');
  form_start('aq_apply',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);echo '<div class="actions"><button type="button" class="secondary" data-aq-fields-all>Marcar todos los datos propuestos</button><button type="button" class="secondary" data-aq-fields-none>Desmarcar todos</button></div><p data-aq-apply-result role="status" aria-live="polite"></p><div class="scroll"><table><thead><tr><th>Campo ausente</th><th>Propuesta</th><th>Fuente</th><th>Aprobar</th></tr></thead><tbody>';
  foreach($r['patch'] as $k=>$v){echo '<tr><td>'.h(aq_fields()[$k]).'</td><td>'.h($v).'</td><td>';location_anchor($r['sources'][$k]??$r['source'],'Fuente');if(isset($r['blocked'][$k]))echo '<small class="notice">'.h($r['blocked'][$k]).'</small>';echo '</td><td><input type="checkbox" name="fields[]" value="'.h($k).'" aria-label="Aprobar '.h(aq_fields()[$k]).'"></td></tr>';}
- echo '</tbody></table></div><p>Marque los datos comprobados. Los campos incompatibles se mantienen pendientes y no impiden guardar otros datos válidos.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
+ echo '</tbody></table></div><p>Marque los datos comprobados. Los campos incompatibles se mantienen pendientes y no impiden guardar otros datos válidos.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que cada dato seleccionado consta en la fuente y corresponde a esta empresa.</label>';end_form('Incorporar campos aprobados');
+ $choices=array_intersect_key(aq_fields(),$r['patch']);if($choices){
+ echo '<details class="card"><summary>Corregir o descartar un dato individual (sin API)</summary>';
+ form_start('aq_correct_field',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);select_field('proposal_field','Campo a corregir',$choices);input('corrected_value','Valor correcto','','text',true);input('corrected_source','URL de la fuente comprobada','','url',true);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado el valor y la identidad de la empresa.</label>';end_form('Incorporar dato corregido');
+ form_start('aq_discard_fields',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);select_field('proposal_field','Campo a descartar',$choices);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Descartar únicamente este dato.</label>';end_form('Descartar campo');echo '</details>';
+ }
+ form_start('aq_discard',['e'=>$mid,'revision'=>$r['snapshot'],'return'=>$list?'quality':'record']);end_form('Descartar propuesta');
 }
 function aq_budget_ui(array $d):void{
  $owner=ai_owner();$b=aq_budget_state($d,$owner,date('Y-m-d'));$limit=aq_budget_limit($d,$owner);
