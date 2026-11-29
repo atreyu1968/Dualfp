@@ -83,6 +83,9 @@ install -d -m 0755 /usr/local/lib/fpdual
 install -m 0644 ubuntu/worker.php /usr/local/lib/fpdual/worker.php
 install -m 0644 ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer /etc/systemd/system/
 install -m 0644 tools/borme_candidates.py ubuntu/borme-worker.py /usr/local/lib/fpdual/
+# Initialize the private schema without network activity or changing authorization.
+runuser -u www-data -- python3 -c 'import os,sys; os.umask(0o077); sys.path.insert(0,"/usr/local/lib/fpdual"); import borme_candidates as b; b.open_store("/var/lib/fpdual/borme.sqlite").close()'
+php -r 'exit(extension_loaded("pdo_sqlite")?0:1);'
 install -m 0644 ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now fpdual-worker.timer

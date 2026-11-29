@@ -145,6 +145,9 @@ else echo 'Aviso: no se pudo descargar el catálogo postal; se conserva el anter
 install -o root -g root -m 0644 ubuntu/worker.php /usr/local/lib/fpdual/worker.php
 install -o root -g root -m 0644 ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer /etc/systemd/system/
 install -o root -g root -m 0644 ubuntu/borme-worker.py tools/borme_candidates.py /usr/local/lib/fpdual/
+# Initialize the private schema without network activity or changing authorization.
+runuser -u www-data -- python3 -c 'import os,sys; os.umask(0o077); sys.path.insert(0,"/usr/local/lib/fpdual"); import borme_candidates as b; b.open_store("/var/lib/fpdual/borme.sqlite").close()'
+php -r 'exit(extension_loaded("pdo_sqlite")?0:1);'
 install -o root -g root -m 0644 ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer /etc/systemd/system/
 for f in /var/www/fpdual/*.php /usr/local/lib/fpdual/worker.php; do php -l "$f" >/dev/null; done
 bash ubuntu/landing-assets.sh --check-installed
