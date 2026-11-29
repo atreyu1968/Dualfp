@@ -102,6 +102,31 @@ try{
  $qualityData['courses']['2026-2027']['closed']=true;
  ob_start();ds_quality_ui($qualityData);$markup=ob_get_clean();
  ds_check(!str_contains($markup,'name="discovery_company_ids[]"')&&!str_contains($markup,'Investigar selección'),'closed course quality panel read only');
+ $batch=['settings'=>['active'=>'2026-2027'],'courses'=>['2026-2027'=>['closed'=>false]],'companies'=>[]];
+ $batchIds=[];$reviews=[];
+ foreach(['alpha','beta'] as $i=>$label){
+  $url='https://'.$label.'.example.net/';
+  ds_save_candidates($db,ds_candidates($plans[0],[['url'=>$url,'title'=>'Gestión '.$label]],'brave'),time());
+  $q=$db->prepare('SELECT id FROM candidates WHERE url=?');$q->execute([$url]);$bid=$q->fetchColumn();
+  $batchIds[]=$bid;ds_research_enqueue($db,ds_candidate_get($db,$bid),$url);
+  $reviews[$bid]=['checked'=>'yes','name'=>'Gestión '.$label.' SL','trade_name'=>'Gestión '.$label,'nif'=>'','municipality'=>'Arona','zone'=>'Los Cristianos','address'=>'Calle '.$label.' 1','website'=>$url,'emails'=>'info@'.$label.'.example.net','phone'=>'+3492212345'.$i,'sector'=>'Asesoría','kind'=>'Empresa'];
+ }
+ ds_check(ds_research_run($db,$dir,fn($url)=>['result'=>cs_collect($url,fn($p)=>$html,fn($p)=>true)])>=2,'batch candidates researched');
+ $_GET=[];ob_start();ds_create_batch_ui($batch,$db);$markup=ob_get_clean();
+ ds_check(substr_count($markup,'name="discovery_create_ids[]"')===2&&str_contains($markup,'Incorporar empresas seleccionadas'),'batch review form renders candidates');
+ $bad=$reviews;$bad[$batchIds[1]]['checked']='';
+ ds_check(ds_throws(function()use(&$batch,$db,$batchIds,$bad){ds_create_batch($batch,$db,$batchIds,$bad);})&&$batch['companies']===[],'unverified row rolls back whole batch');
+ $bad=$reviews;$bad[$batchIds[1]]['name']=$bad[$batchIds[0]]['name'];$bad[$batchIds[1]]['trade_name']=$bad[$batchIds[0]]['trade_name'];
+ ds_check(ds_throws(function()use(&$batch,$db,$batchIds,$bad){ds_create_batch($batch,$db,$batchIds,$bad);})&&$batch['companies']===[],'duplicate inside batch rolls back');
+ ds_check(ds_throws(function()use(&$batch,$db,$id,$reviews){ds_create_batch($batch,$db,[$id],$reviews);})&&$batch['companies']===[],'existing-company research cannot create new company');
+ $created=ds_create_batch($batch,$db,$batchIds,$reviews);
+ ds_check(count($created)===2&&count($batch['companies'])===2,'two reviewed companies created');
+ ds_check(!empty($batch['companies'][$created[0]]['public_source_evidence'])&&empty($batch['links']),'evidence preserved without placements');
+ ds_check(ds_throws(function()use(&$batch,$db,$batchIds,$reviews){ds_create_batch($batch,$db,$batchIds,$reviews);})&&count($batch['companies'])===2,'repeat batch rejected');
+ ob_start();ds_create_batch_ui($batch,$db);$markup=ob_get_clean();
+ ds_check(!str_contains($markup,'name="discovery_create_ids[]"'),'linked candidates excluded from bulk review');
+ $batch['courses']['2026-2027']['closed']=true;ob_start();ds_create_batch_ui($batch,$db);$markup=ob_get_clean();
+ ds_check($markup==='','closed course hides bulk creation');
  echo "Discovery suite passed\n";
 }finally{
  $db=null;foreach(glob($dir.'/*')?:[] as $file)if(is_file($file))unlink($file);rmdir($dir);
