@@ -396,7 +396,7 @@ function cs_enrichment_proposals(array $company,array $item):array{
  if(!empty($company['directory_state'])||($company['website']??'')!==($item['url']??null)||empty($item['url']))return $out;
  $names=[];foreach(['name','trade_name'] as $k){$v=cs_identity_key((string)($company[$k]??''));if($v!=='')$names[]=$v;}
  $existingTax=cs_tax_id((string)($company['nif']??''));
- $values=['trade_name'=>[],'nif'=>[]];
+ $values=['trade_name'=>[],'nif'=>[]];$addresses=[];$catalogue=location_catalogue();
  foreach($item['result']['result']['pages']??[] as $url=>$page){
   if(cs_same_host_url($item['url'],$url)===null)continue;
   foreach($page['organizations']??[] as $org){
@@ -407,10 +407,37 @@ function cs_enrichment_proposals(array $company,array $item):array{
    foreach(array_keys($taxes) as $v)$values['nif'][$v][$url]=true;
    $v=cs_text($org['name']??null,250);
    if($v!==''&&$legal!==''&&$name!==$legal)$values['trade_name'][$v][$url]=true;
+   foreach($org['addresses']??[] as $address){
+    if(!is_array($address))continue;
+    $street=cs_text($address['streetAddress']??null,250);$local=cs_text($address['addressLocality']??null,250);$postal=cs_text($address['postalCode']??null,10);
+    if($street===''||$local===''||!preg_match('/^38[0-9]{3}$/D',$postal))continue;
+    $country=cs_identity_key((string)($address['addressCountry']??''));
+    if($country!==''&&!in_array($country,['es','esp','espana','spain'],true))continue;
+    $matches=[];
+    foreach($catalogue as $town=>$localities){
+     $canonical=location_catalogue_key($local,array_keys($localities));
+     if(isset($localities[$canonical])&&in_array($postal,$localities[$canonical],true))$matches[]=['municipality'=>$town,'locality'=>$canonical,'postal_code'=>$postal];
+    }
+    if(count($matches)!==1)continue;
+    $loc=$matches[0]+['address'=>$street];
+    $key=hash('sha256',json_encode($loc,JSON_UNESCAPED_UNICODE));
+    $addresses[$key]['location']=$loc;$addresses[$key]['sources'][$url]=true;
+   }
   }
  }
  foreach($values as $k=>$list)if(trim((string)($company[$k]??''))===''&&count($list)===1){
   $v=array_key_first($list);$out[$k]=['value'=>$v,'sources'=>array_keys($list[$v])];
+ }
+ // A single compatible postal address can be proposed as contact location, never as a confirmed workplace.
+ if(count($addresses)===1){
+  $entry=reset($addresses);$loc=$entry['location'];$compatible=true;
+  foreach($loc as $key=>$v){
+   $old=trim((string)($company[$key]??''));
+   if($old!==''&&location_norm($old)!==location_norm($v)){$compatible=false;break;}
+  }
+  if($compatible&&location_error($loc,$company)==='')foreach($loc as $key=>$v){
+   if(trim((string)($company[$key]??''))==='')$out[$key]=['value'=>$v,'sources'=>array_keys($entry['sources'])];
+  }
  }
  return $out;
 }
@@ -430,9 +457,11 @@ function cs_review_results(array &$d,string $dir):string{
    $ref=hash('sha256',$job['id'].'|'.$id.'|'.$url);
    ps_link_evidence($p,'corporate',$ref,['name'=>$p['name'],'url'=>$url,'contacts'=>$page,'investigated_at'=>date(DATE_ATOM,$item['finished']??time())]);$linked++;
   }
+  $locationChanged=false;
   if($mode==='accept')foreach(cs_enrichment_proposals($p,$item) as $k=>$proposal){
-   $p[$k]=$proposal['value'];$p['public_source_field_history'][]=['field'=>$k,'value'=>$proposal['value'],'reference'=>$job['id'],'url'=>$proposal['sources'][0],'sources'=>$proposal['sources'],'accepted_at'=>date(DATE_ATOM)];$accepted++;
+   $p[$k]=$proposal['value'];if(in_array($k,['municipality','locality','postal_code'],true))$locationChanged=true;$p['public_source_field_history'][]=['field'=>$k,'value'=>$proposal['value'],'reference'=>$job['id'],'url'=>$proposal['sources'][0],'sources'=>$proposal['sources'],'accepted_at'=>date(DATE_ATOM)];$accepted++;
   }
+  if($locationChanged)$p=company_location_update($p,array_intersect_key($p,array_flip(['municipality','locality','postal_code'])));
   audit($d,'Revisión de investigación corporativa',$cid,$id);unset($p);
  }
  flash($linked.' referencias procesadas y '.$accepted.' campos completados. No se han sobrescrito datos.');return '?v=public_sources';
