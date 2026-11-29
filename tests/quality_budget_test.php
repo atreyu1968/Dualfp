@@ -17,3 +17,12 @@ $b=aq_budget_record($b,['total_tokens'=>20],true);check($b['empty_streak']===0&&
 $d['directory_quality_budget'][$owner]=$b;check(aq_budget_state($d,$owner,$day)===$b,'persistent daily state');
 check(aq_budget_state($d,$owner,'2026-11-30')['requests']===0,'new day resets counters');
 check(aq_budget_state($d,'another',$day)['requests']===0,'separate owners');
+
+$before=['name'=>'Empresa Ejemplo SL','municipality'=>'','phone'=>'','nif'=>'B12345678'];
+check(aq_identity_compatible(aq_identity_values($before),$before+['website'=>'https://example.org']),'Add website without invalidating identity');
+$after=array_replace($before,['municipality'=>'Adeje','phone'=>'922123456']);
+check(aq_identity_compatible(aq_identity_values($before),$after),'Fill empty municipality and phone');
+check(!aq_identity_compatible(aq_identity_values($before),array_replace($before,['nif'=>'B87654321'])),'Reject contradictory NIF');
+check(!aq_identity_compatible(aq_identity_values($before),array_replace($before,['name'=>'Otra empresa'])),'Reject contradictory company name');
+check(aq_identity_compatible(aq_identity_values($after),array_replace($after,['phone'=>'+34 922 123 456'])),'Accept equivalent phone formatting');
+check(!aq_identity_compatible([], $after),'Do not trust missing historic identity');
