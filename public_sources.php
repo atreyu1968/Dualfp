@@ -80,6 +80,35 @@ function ps_worker_ui(array $d,string $dir):void{
  if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_worker',['mode'=>$enabled?'pause':'enable']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el cambio de autorización.</label>';end_form($enabled?'Suspender investigaciones':'Autorizar investigaciones');if($enabled){if(is_file($dir.'/borme-run-request.json'))echo '<p>Solicitud de ejecución pendiente.</p>';form_start('ps_worker',['mode'=>'run']);echo '<input type="hidden" name="confirm" value="yes">';end_form('Investigar ahora');}}
  echo '</section>';
 }
+function ps_professional_catalog():array{
+ return ['gestores'=>['Gestores administrativos','gestorestenerife.org'],'registro'=>['Registro general de gestores','registro.consejogestores.org'],'economistas'=>['Economistas','economistas-sctenerife.es'],'fincas'=>['Administradores de fincas','caftenerife.org'],'abogados'=>['Abogacía','icatf.es']];
+}
+function ps_professional_validate(array $raw):array{
+ $catalog=ps_professional_catalog();$source=$raw['source']??'';$url=$raw['location_source']??'';
+ if(!is_string($source)||!isset($catalog[$source])||!is_string($url)||!location_safe_url($url)||strtolower((string)parse_url($url,PHP_URL_SCHEME))!=='https')throw new InvalidArgumentException('Fuente profesional no válida.');
+ $host=strtolower((string)parse_url($url,PHP_URL_HOST));$allowed=$catalog[$source][1];
+ if($host!==$allowed&&$host!=='www.'.$allowed)throw new InvalidArgumentException('La dirección debe pertenecer al colegio seleccionado.');
+ $town=$raw['municipality']??'';if(!in_array($town,['Arona','Adeje','Guía de Isora','Santiago del Teide'],true))throw new InvalidArgumentException('Municipio no válido.');
+ $profile=imp_profile(['name'=>$raw['name']??'','zone'=>$town,'kind'=>'Empresa','location_source'=>$url,'location_note'=>'Candidato profesional pendiente de verificar centro de trabajo y actividad actual.','website'=>$raw['website']??'']);
+ $profile['municipality']=$town;
+ return ['profile'=>$profile,'source'=>$source,'source_url'=>$url];
+}
+function ps_professional_action(array &$d,string $dir):string{
+ require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme la consulta individual y la reutilización autorizada de los datos.');
+ try{$row=ps_professional_validate(['source'=>field('source'),'location_source'=>field('location_source',1000),'name'=>field('name',500),'municipality'=>field('municipality'),'website'=>field('website',500)]);}catch(InvalidArgumentException $e){fail($e->getMessage());}
+ $name=imp_norm($row['profile']['name']);$town=$row['profile']['municipality'];$id=hash('sha256',$name.'|'.$town);
+ if(isset($d['professional_candidates'][$id]))fail('Ya existe un candidato profesional con ese nombre y municipio.',409);
+ $row['state']='pending';$row['created']=date(DATE_ATOM);$d['professional_candidates'][$id]=$row;
+ audit($d,'Candidato profesional registrado',$d['settings']['active']);flash('Candidato registrado para revisión. No se ha modificado el directorio.');return '?v=public_sources';
+}
+function ps_professional_candidates_ui(array $d):void{
+ $catalog=ps_professional_catalog();$options=[];foreach($catalog as $key=>$entry)$options[$key]=$entry[0];
+ echo '<section class="card"><h2>Candidatos profesionales</h2><p>Registro individual de despachos empresariales. No introduzca datos privados ni registros cuyo uso no esté autorizado.</p>';
+ if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_professional');select_field('source','Colegio o registro',$options);input('name','Nombre del despacho o empresa','','text',true);select_field('municipality','Municipio',array_combine(['Arona','Adeje','Guía de Isora','Santiago del Teide'],['Arona','Adeje','Guía de Isora','Santiago del Teide']));input('location_source','Enlace a la fuente oficial','','url',true);input('website','Web corporativa (opcional)','','url');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado individualmente el registro y las condiciones de reutilización.</label>';end_form('Registrar candidato');}
+ $idx=imp_index($d['companies']);echo '<div class="scroll"><table><thead><tr><th>Despacho</th><th>Municipio</th><th>Fuente</th><th>Coincidencias</th><th>Estado</th></tr></thead><tbody>';
+ foreach(array_reverse($d['professional_candidates']??[],true) as $r){$p=$r['profile'];$matches=array_unique(array_merge(imp_matches($idx,$p),array_keys($idx['name'][imp_norm($p['name'])]??[])));echo '<tr><td>'.h($p['name']).'</td><td>'.h($p['municipality']).'</td><td><a href="'.h($r['source_url']).'" target="_blank" rel="noopener noreferrer">'.h($catalog[$r['source']][0]??'Fuente').'</a></td><td>'.h(count($matches)).'</td><td>Pendiente de revisión</td></tr>';}
+ echo '</tbody></table></div></section>';
+}
 function ps_professional_sources():void{
  $sources=[
  ['Gestores administrativos','https://gestorestenerife.org/','Consulta individual y comprobación del despacho.'],
@@ -95,7 +124,7 @@ function ps_professional_sources():void{
 }
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
- ps_professional_sources();ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
+ ps_professional_sources();ps_professional_candidates_ui($d);ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
  try{$db=ps_store($dir);if(!$db){echo '<p>'.h(!class_exists('PDO')||!in_array('sqlite',PDO::getAvailableDrivers(),true)?'La extensión PDO SQLite no está disponible en PHP. Ejecute el actualizador de DualFP.':'El repositorio privado BORME no está inicializado. Ejecute el actualizador de DualFP.').'</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
  if($days===0)echo '<p>Repositorio preparado correctamente. Todavía no hay publicaciones procesadas. Autorice la investigación para comenzar.</p>';
