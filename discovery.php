@@ -320,7 +320,7 @@ function ds_admin_action(array &$d,string $dir):string{
  audit($d,'Prospección activa: '.$mode,$cid);return '?v=public_sources';
 }
 function ds_admin_ui(array $d,string $dir):void{
- require_admin();$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ require_admin();ds_quality_ui($d);$edit=empty($d['courses'][$d['settings']['active']]['closed']);
  echo '<section class="card"><h2>Prospección activa de nuevas empresas</h2><p>Brave Search API · Servicio externo opcional. Las consultas pueden generar costes. El límite cuenta intentos, no euros.</p>';
  try{$c=ds_config_read($dir);}catch(Throwable $e){echo '<p>Configuración privada no disponible.</p></section>';return;}
  echo '<p>'.($c['enabled']?'Búsquedas autorizadas':'Búsquedas desactivadas').' · Límite diario: '.h($c['daily_limit']).' · Clave '.($c['token']!==''?'configurada':'no configurada').'</p>';
@@ -681,4 +681,67 @@ function ds_research_batch_ui(array $d,PDO $db):void{
  if($edit){echo '<label><input type="checkbox" name="confirm" value="yes" required> Autorizo la investigación de las páginas seleccionadas.</label>';end_form('Investigar selección');}
  $base='?v=public_sources&amp;research_state='.h($filter).'&amp;research_page=';
  if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+}
+
+function ds_quality_weights():array{
+ return ['name'=>10,'nif'=>10,'sector'=>10,'municipality'=>10,'zone'=>5,'address'=>10,'phone'=>15,'emails'=>15,'website'=>10,'sites'=>5];
+}
+function ds_quality_labels():array{
+ return ['name'=>'Razón social','nif'=>'NIF','sector'=>'Actividad','municipality'=>'Municipio','zone'=>'Localidad','address'=>'Dirección','phone'=>'Teléfono','emails'=>'Correo','website'=>'Web','sites'=>'Centro de trabajo'];
+}
+function ds_quality_present(array $p,string $key):bool{
+ $v=$p[$key]??null;
+ if($key==='sites'){
+  if(!is_array($v))return false;
+  foreach($v as $site)if(is_array($site)&&trim((string)($site['name']??''))!==''&&trim((string)($site['detail']??''))!=='')return true;
+  return false;
+ }
+ if(!is_string($v)||trim($v)==='')return false;
+ if($key==='municipality')return in_array($v,location_municipalities(),true);
+ if($key==='website')return company_web_valid($v);
+ if($key==='emails'){foreach(imp_mail($v) as $mail)if(filter_var($mail,FILTER_VALIDATE_EMAIL))return true;return false;}
+ if($key==='phone')return (bool)preg_match('/^(?:\+34|0034)?[6789][0-9]{8}$/D',preg_replace('/[ ().-]/','',$v));
+ return true;
+}
+function ds_quality(array $p):array{
+ $present=[];$missing=[];$supported=[];$score=0;$evidence=0;
+ foreach(ds_quality_weights() as $key=>$weight){
+  if(!ds_quality_present($p,$key)){$missing[]=$key;continue;}
+  $present[]=$key;$score+=$weight;
+  // Only an accepted field value that still matches the current value counts.
+  if($key==='sites')continue;
+  foreach($p['public_source_field_history']??[] as $h){
+   if(!is_array($h)||($h['field']??'')!==$key||!is_string($h['value']??null)||trim($h['value'])!==trim($p[$key])||empty($h['accepted_at'])||!is_string($h['url']??null)||!location_safe_url($h['url']))continue;
+   $supported[]=$key;$evidence+=$weight;break;
+  }
+ }
+ return ['score'=>$score,'evidence'=>$evidence,'present'=>$present,'missing'=>$missing,'supported'=>$supported,'priority'=>$score<50?'critical':($score<70?'high':($score<90?'medium':'low'))];
+}
+function ds_quality_ui(array $d):void{
+ $labels=ds_quality_labels();$priorities=[''=>'Todas','critical'=>'Muy alta','high'=>'Alta','medium'=>'Media','low'=>'Baja'];
+ $town=$_GET['quality_town']??'';$priority=$_GET['quality_priority']??'';$missing=$_GET['quality_missing']??'';
+ if(!is_string($town)||($town!==''&&!in_array($town,location_municipalities(),true)))$town='';
+ if(!is_string($priority)||!isset($priorities[$priority]))$priority='';
+ if(!is_string($missing)||($missing!==''&&!isset($labels[$missing])))$missing='';
+ $rows=[];
+ foreach($d['companies']??[] as $id=>$p){
+  if(!company_active($d,(string)$id)||($town!==''&&($p['municipality']??'')!==$town))continue;
+  $q=ds_quality($p);
+  if(($priority!==''&&$q['priority']!==$priority)||($missing!==''&&!in_array($missing,$q['missing'],true)))continue;
+  $rows[]=['id'=>$id,'name'=>$p['name']??'','town'=>$p['municipality']??'','quality'=>$q];
+ }
+ usort($rows,fn($a,$b)=>($a['quality']['score']<=>$b['quality']['score'])?:($a['quality']['evidence']<=>$b['quality']['evidence'])?:strnatcasecmp($a['name'],$b['name']));
+ echo '<section class="card"><h2>Calidad del directorio empresarial</h2><p>Completitud ponderada y respaldo mediante aceptación registrada del valor vigente. No acreditan por sí solos la veracidad ni la disponibilidad de plazas.</p>';
+ echo '<form method="get"><input type="hidden" name="v" value="public_sources">';
+ $towns=location_municipalities();select_field('quality_town','Municipio',[''=>'Todos']+array_combine($towns,$towns),$town);
+ select_field('quality_priority','Prioridad',$priorities,$priority);select_field('quality_missing','Campo pendiente',[''=>'Todos']+$labels,$missing);
+ echo '<button>Filtrar calidad</button></form>';
+ $page=max(1,min(100000,(int)($_GET['quality_page']??1)));echo '<p>'.h(count($rows)).' fichas activas coincidentes.</p><div class="scroll"><table><thead><tr><th>Empresa</th><th>Municipio</th><th>Completitud</th><th>Respaldo sobre 100</th><th>Prioridad</th><th>Campos pendientes</th></tr></thead><tbody>';
+ foreach(array_slice($rows,($page-1)*50,50) as $r){
+  $q=$r['quality'];echo '<tr><td>'.h($r['name']).'</td><td>'.h($r['town']).'</td><td>'.h($q['score']).'%</td><td>'.h($q['evidence']).'%</td><td>'.h($priorities[$q['priority']]).'</td><td>'.h(implode(', ',array_map(fn($k)=>$labels[$k],$q['missing']))).'</td></tr>';
+ }
+ echo '</tbody></table></div>';
+ $base='?v=public_sources&amp;quality_town='.rawurlencode($town).'&amp;quality_priority='.rawurlencode($priority).'&amp;quality_missing='.rawurlencode($missing).'&amp;quality_page=';
+ if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($rows)>$page*50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+ echo '</section>';
 }
