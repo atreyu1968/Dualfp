@@ -6,7 +6,7 @@ function tutor_company_scope(array $d,string $cid,string $eid):void { $l=partici
 function panel_url(string $v,string $cid='',string $p='',string $g=''):string{return 'index.php?'.http_build_query(array_filter(['v'=>$v,'c'=>$cid,'p'=>$p,'g'=>$g],fn($x)=>$x!==''));}
 function panel_nav(string $role,string $view,string $cid):void {
  $p=(string)($_GET['p']??'home');global $d;$g=($role==='tutor'||($role==='admin'&&$view==='teacher'))?ct_group($d,$cid):(string)($_GET['g']??'');
- $items=match($role){'admin'=>['INICIO'=>['dashboard'=>['◈','Cuadro de mando']], 'EMPRESAS Y CAPTACIÓN'=>['directory'=>['▤','Empresas'],'directory_quality'=>['✓','Revisión inteligente de fichas'],'annual_responses'=>['↻','Renovación anual'],'first_contacts'=>['☎','Primer contacto'],'interests'=>['✓','Solicitudes de interés'],'campaigns'=>['✉','Campañas'],'mail_preparer'=>['✉','Preparar correo'],'inbox'=>['▣','Buzón empresarial']], 'PLAZAS Y SEGUIMIENTO'=>['placement_pool'=>['▦','Bolsa de plazas'],'students'=>['▣','Alumnado'],'calendar_planning'=>['▦','Planificación FEOE'],'attendance'=>['◷','Asistencia FEOE'],'teacher'=>['♙','Mis grupos'],'agenda'=>['◷','Agenda de contactos']], 'DOCUMENTACIÓN'=>['documents'=>['▧','Expedientes'],'agreements'=>['▧','Convenios y renovaciones']], 'ADMINISTRACIÓN'=>['courses'=>['▦','Cursos y grupos'],'teachers'=>['♙','Tutores docentes'],'registrations'=>['✓','Registros'],'migration'=>['▧','Consolidación de datos'],'integrity'=>['✓','Diagnóstico de integridad'],'settings'=>['⚙','Configuración']]],'company'=>['PORTAL EMPRESARIAL'=>['home'=>['◈','Resumen'],'profile'=>['▤','Mi empresa'],'students'=>['♙','Alumnado en prácticas'],'docs'=>['▧','Documentación'],'follow'=>['◷','Seguimiento']], 'GESTIÓN'=>['offers'=>['▦','Mis colaboraciones'],'sites'=>['⌖','Centros de trabajo'],'tutors'=>['♙','Tutores de empresa'],'account'=>['⚙','Mi cuenta']]],'tutor'=>['MI GRUPO'=>['home'=>['◈','Cuadro de mando'],'companies'=>['▤','Empresas y plazas'],'students'=>['▣','Alumnado'],'assignments'=>['✓','Asignación de alumnado'],'planning'=>['▦','Planificación FEOE'],'attendance'=>['◷','Asistencia FEOE'],'agenda'=>['◷','Agenda de contactos'],'docs'=>['▧','Documentación'],'team'=>['♙','Equipo tutorial'],'account'=>['⚙','Mi cuenta']]],default=>[]};
+ $items=match($role){'admin'=>['INICIO'=>['dashboard'=>['◈','Cuadro de mando']], 'EMPRESAS Y CAPTACIÓN'=>['directory'=>['▤','Empresas'],'directory_quality'=>['✓','Revisión inteligente de fichas'],'territorial_prospecting'=>['⌖','Prospección territorial'],'annual_responses'=>['↻','Renovación anual'],'first_contacts'=>['☎','Primer contacto'],'interests'=>['✓','Solicitudes de interés'],'campaigns'=>['✉','Campañas'],'mail_preparer'=>['✉','Preparar correo'],'inbox'=>['▣','Buzón empresarial']], 'PLAZAS Y SEGUIMIENTO'=>['placement_pool'=>['▦','Bolsa de plazas'],'students'=>['▣','Alumnado'],'calendar_planning'=>['▦','Planificación FEOE'],'attendance'=>['◷','Asistencia FEOE'],'teacher'=>['♙','Mis grupos'],'agenda'=>['◷','Agenda de contactos']], 'DOCUMENTACIÓN'=>['documents'=>['▧','Expedientes'],'agreements'=>['▧','Convenios y renovaciones']], 'ADMINISTRACIÓN'=>['courses'=>['▦','Cursos y grupos'],'teachers'=>['♙','Tutores docentes'],'registrations'=>['✓','Registros'],'migration'=>['▧','Consolidación de datos'],'integrity'=>['✓','Diagnóstico de integridad'],'settings'=>['⚙','Configuración']]],'company'=>['PORTAL EMPRESARIAL'=>['home'=>['◈','Resumen'],'profile'=>['▤','Mi empresa'],'students'=>['♙','Alumnado en prácticas'],'docs'=>['▧','Documentación'],'follow'=>['◷','Seguimiento']], 'GESTIÓN'=>['offers'=>['▦','Mis colaboraciones'],'sites'=>['⌖','Centros de trabajo'],'tutors'=>['♙','Tutores de empresa'],'account'=>['⚙','Mi cuenta']]],'tutor'=>['MI GRUPO'=>['home'=>['◈','Cuadro de mando'],'companies'=>['▤','Empresas y plazas'],'students'=>['▣','Alumnado'],'assignments'=>['✓','Asignación de alumnado'],'planning'=>['▦','Planificación FEOE'],'attendance'=>['◷','Asistencia FEOE'],'agenda'=>['◷','Agenda de contactos'],'docs'=>['▧','Documentación'],'team'=>['♙','Equipo tutorial'],'account'=>['⚙','Mi cuenta']]],default=>[]};
  if($role==='business_tutor')$items=[];if($role==='company'&&!company_assigned_now($d,$cid,(string)($_SESSION['company']??''))){unset($items['PORTAL EMPRESARIAL']['students'],$items['PORTAL EMPRESARIAL']['follow']);if(!company_confirmed_now($d,$cid,(string)($_SESSION['company']??'')))unset($items['PORTAL EMPRESARIAL']['docs']);}
  echo '<aside class="sidebar" id="main-sidebar"><a class="sidebrand" href="'.h(panel_url(match($role){'admin'=>'dashboard','company'=>'portal','business_tutor'=>'business_tutor','director','signer'=>'signatures',default=>'teacher'},$cid)).'"><span class="side-section">Menú principal</span></a><div class="side-role">'.h(match($role){'admin'=>'Administración del centro','company'=>'Portal de empresas','business_tutor'=>'Tutor empresarial','director'=>'Dirección del centro','signer'=>'Firmante autorizado',default=>'Tutor docente'}).'</div><nav aria-label="Menú principal">';if($role==='business_tutor')echo '<a '.($view==='business_tutor'?'class="selected" aria-current="page" ':'').'href="'.h(panel_url('business_tutor',$cid)).'">◈ Mi alumnado y seguimiento</a>';foreach($items as $section=>$entries){echo '<div class="navlabel">'.h($section).'</div>';foreach($entries as $key=>[$ic,$label]){$selected=$role==='admin'?(($view===$key&&$key!=='teacher')||($key==='directory'&&in_array($view,['company','import']))):(($role==='company'&&$view==='portal'||$role==='tutor'&&$view==='teacher')&&$p===$key);$url=$role==='admin'?panel_url($key,$cid):panel_url($role==='company'?'portal':'teacher',$cid,$key,$g);echo '<a '.($selected?'class="selected" aria-current="page" ':'').'href="'.h($url).'"><span class="navicon">'.h($ic).'</span>'.h($label).'</a>';}}if($role==='admin'&&$view==='teacher'){echo '<div class="navlabel">MIS GRUPOS</div>';foreach(['home'=>'Resumen docente','companies'=>'Empresas y plazas','students'=>'Alumnado de mi grupo','assignments'=>'Asignación de alumnado','planning'=>'Planificación FEOE','attendance'=>'Asistencia FEOE','agenda'=>'Seguimiento','docs'=>'Documentación','team'=>'Equipo tutorial'] as $key=>$label){$url=panel_url('teacher',$cid,$key,$g);echo '<a '.($p===$key?'class="selected" aria-current="page" ':'').'href="'.h($url).'">'.h($label).'</a>';}}echo '<div class="navlabel">AVISOS</div><a '.($view==='notifications'?'class="selected" aria-current="page" ':'').'href="'.h(panel_url('notifications',$cid)).'">Notificaciones</a>';echo '<div class="navlabel">TRAMITACIÓN</div><a '.($view==='signatures'?'class="selected" ':'').'href="'.h(panel_url('signatures',$cid)).'">▧ Portafirmas</a><a '.($view==='messages'?'class="selected" ':'').'href="'.h(msg_url('',$cid)).'">✉ Mensajes'.(($un=msg_total($d))?' <span class="message-count">'.h($un).'</span>':'').'</a>';if($role==='tutor')echo '<div class="navlabel">PLAZAS</div><a '.($view==='placement_pool'?'class="selected" ':'').'href="'.h(panel_url('placement_pool',$cid)).'">▦ Bolsa de plazas</a>';if(in_array($role,['admin','tutor'],true))echo '<div class="navlabel">PROSPECCIÓN</div><a '.($view==='shared_directory'?'class="selected" ':'').'href="'.h(panel_url('shared_directory',$cid)).'">▤ Directorio general</a><a '.($view==='web_prospecting'?'class="selected" ':'').'href="'.h(panel_url('web_prospecting',$cid)).'">⌕ Buscar empresas con IA</a>';if($role==='tutor'||($role==='admin'&&$view==='teacher'))echo '<div class="navlabel">PLATAFORMA OFICIAL</div><a href="https://gdcan.org/" target="_blank" rel="noopener noreferrer" title="Asignaciones oficiales, convenios y programas formativos (nueva pestaña)"><span class="navicon">↗</span>GDCAN · Gestión oficial</a>';if(in_array($role,['admin','tutor'],true))echo '<div class="navlabel">HERRAMIENTAS</div><a '.($view==='assistant'?'class="selected" ':'').'href="'.h(panel_url('assistant',$cid)).'">✧ Mi asistente de IA</a>';echo '</nav><div class="sidebottom">';$external=(string)($d['settings']['external']??'');if(in_array($role,['admin','company'],true)&&filter_var($external,FILTER_VALIDATE_URL)&&str_starts_with($external,'https://'))echo '<a class="side-external" href="'.h($external).'" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗</span> Conecta FP Canarias<small>Portal de empleo</small></a>';echo '<a href="index.php?v=landing">↗ Landing pública</a></div></aside>';
 }
@@ -962,7 +962,7 @@ function ai_wait_panel():void{
  echo '<div class="ai-wait" data-ai-wait hidden><p><strong data-ai-status role="status" aria-live="polite"></strong></p><progress aria-label="Consulta en curso"></progress><p>Tiempo transcurrido: <span data-ai-elapsed>0 s</span></p><p data-ai-detail>Esperando respuesta de la IA. No se conoce el porcentaje real de avance.</p></div>';
 }
 function aw_ui(array $d):void{
- $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];echo '<div class="workspace"><h1>Prospección empresarial con búsqueda web</h1><p>Solo datos empresariales públicos. Los resultados son propuestas y no acreditan interés ni disponibilidad.</p><section class="card">';
+ $owner=ai_owner();$p=$d['ai_profiles'][$owner]??[];echo '<div class="workspace"><h1>Prospección empresarial con búsqueda web</h1><p>Solo datos empresariales públicos. Los resultados son propuestas y no acreditan interés ni disponibilidad.</p>'.(($_SESSION['role']??'')==='admin'?'<p><a class="button secondary" href="?v=territorial_prospecting">Abrir prospección territorial por fases</a></p>':'').'<section class="card">';
  if(($p['provider']??'')!=='openai'||empty($p['secret']))echo '<p>Configure su clave personal OpenAI y un modelo con búsqueda web en <a href="?v=assistant">Mi asistente de IA</a>.</p>';else{form_start('aw_search');input('sector','Sector o tipo de empresa','','text',true);input('zone','Municipio / zona de Tenerife','','text',true);input('limit','Máximo de resultados (1–20)',10,'number',true);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Autorizo la búsqueda con mi API y su coste; no incluiré datos personales ni expedientes en los filtros.</label>';ai_wait_panel();end_form('Buscar empresas en Internet');}
  echo '</section>';$r=$_SESSION['aw_result']??null;if($r&&$r['owner']===$owner&&$r['course']===$d['settings']['active']){echo '<section class="card"><h2>Resultados para revisión</h2>';if(isset($r['elapsed']))echo '<p>Duración: '.h(number_format((float)$r['elapsed'],1,',','.')).' s</p>';if(isset($r['diagnostic'])){$diag=$r['diagnostic'];echo '<div class="metrics">';panel_metric('Operaciones web completadas',(int)$diag['calls']);panel_metric('Fuentes acreditadas',(int)$diag['sources']);panel_metric('Citas en respuesta',(int)$diag['citations']);panel_metric('Empresas con fuente',count($r['rows']??[]));echo '</div>';if(!empty($diag['discarded']))echo '<p>'.h($diag['discarded']).' resultados descartados por falta de coincidencia con una fuente o datos mínimos.</p>';}if(isset($r['error']))echo '<p class="notice">'.h($r['error']).'</p>';else{$idx=imp_index($d['companies']);if(empty($r['rows']))echo '<p class="notice">No se obtuvieron empresas con una fuente coincidente y los datos mínimos. Revise los filtros.</p>';else{form_start('aw_import');foreach($r['rows'] as $i=>$e){$dup=imp_matches($idx,$e);echo '<details><summary>'.h($e['name'].' · '.$e['zone']).'</summary><p>'.h($e['trade_name'].' · '.$e['sector'].' · '.$e['address'].' · '.$e['phone'].' · '.$e['emails']).'</p><p><a href="'.h($e['source']).'" target="_blank" rel="noopener noreferrer">Abrir fuente citada</a></p>';if($dup){echo '<p>Posibles duplicados: ';foreach($dup as $id)echo '<a href="?v=shared_directory&amp;e='.h($id).'">'.h($d['companies'][$id]['name']).'</a> ';echo '</p>';}else echo '<label class="check"><input type="checkbox" name="selected[]" value="'.h((string)$i).'"> He verificado los datos en la fuente; incorporar al directorio</label>';echo '</details>';}echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la revisión de las empresas seleccionadas.</label>';end_form('Incorporar seleccionadas');}}form_start('aw_clear');end_form('Descartar resultados');echo '</section>';}echo '</div>';
 }
@@ -2206,4 +2206,169 @@ function aq_ui(array $d):void{
  echo '<div class="actions"><label class="check"><input type="checkbox" data-aq-approve-confirm> He revisado las fuentes de TODAS las propuestas de las fichas seleccionadas y autorizo su incorporación.</label><button type="button" data-aq-approve>Incorporar propuestas de las fichas seleccionadas</button><p data-aq-approve-result role="status" aria-live="polite"></p></div>';if(!$all)echo '<p>No hay fichas para este filtro. Consulte las propuestas pendientes u otro filtro.</p>';
  foreach(array_slice($all,($page-1)*30,30,true) as $mid=>$e){$r=$d['directory_quality'][$mid]??[];echo '<article class="aq-record"><label class="check"><input type="checkbox" data-aq-item value="'.h($mid).'" data-name="'.h($e['name']).'"> <strong>'.h(company_display($e)).'</strong></label><p>'.h(company_zone_label($e)).' · '.count(aq_missing($e)).' campos pendientes · <span data-aq-row-status>'.h($r['state']??'Sin analizar').'</span></p><details><summary>Datos pendientes y propuesta</summary>';aq_review_ui($d,(string)$mid,true);echo '<p><a href="?v=directory&amp;mode=master&amp;e='.h($mid).'">Abrir ficha completa</a></p></details></article>';}
  echo '</div><div class="actions">';if($page>1)echo '<a class="button secondary" href="?v=directory_quality&amp;filter='.h($filter).'&amp;page='.($page-1).'">Anterior</a>';echo '<span>Página '.h($page).' de '.h($pages).'</span>';if($page<$pages)echo '<a class="button secondary" href="?v=directory_quality&amp;filter='.h($filter).'&amp;page='.($page+1).'">Siguiente</a>';echo '</div></section></div>';
+}
+
+
+/* Territorial prospecting: persistent, bounded investigation; never automatically import. */
+function tp_lines(string $profile):array{
+ $special=match($profile){
+  'advisory'=>['Fiscal y tributaria'=>'asesorías fiscales, tributarias y despachos de impuestos','Contable'=>'asesorías contables, contabilidad, auditoría y teneduría de libros','Laboral'=>'asesorías laborales, graduados sociales, nóminas y recursos humanos','Gestorías y consultoría'=>'gestorías administrativas, asesorías integrales y consultorías de empresas'],
+  'ett'=>['ETT autorizadas'=>'empresas de trabajo temporal y delegaciones físicas; distinguir ETT de agencias de colocación','Marcas y grupos'=>'marcas de trabajo temporal, grupos de recursos humanos y delegaciones de sus filiales ETT','Oficinas locales'=>'directorios de oficinas de ETT y páginas de contacto territorial','Selección y contratación'=>'localizar empresas autorizadas de trabajo temporal que también ofrezcan selección o contratación'],
+  default=>['Actividad principal'=>'denominación exacta de la actividad y establecimientos físicos','Sinónimos'=>'sinónimos comerciales, denominaciones profesionales y especialidades de la actividad','Servicios relacionados'=>'empresas que ofrecen el servicio como parte de una actividad más amplia','Marcas y razón social'=>'marcas comerciales, razones sociales, sucursales y delegaciones del sector']};
+ return $special+['Directorios profesionales'=>'colegios y asociaciones profesionales, directorios empresariales y fuentes institucionales','Calles y edificios'=>'explorar calles comerciales, edificios de oficinas, polígonos y centros de negocios; buscar por sus nombres reales','Fuentes locales'=>'directorios locales, cámaras de comercio, guías municipales y páginas de contacto','Búsqueda alternativa'=>'variantes lingüísticas, abreviaturas, otros buscadores web disponibles y nombres comerciales poco visibles'];
+}
+function tp_plan(string $profile,array $selected):array{
+ $lines=tp_lines($profile);$out=[];foreach($lines as $label=>$query)if(in_array($label,$selected,true))$out[]=['label'=>$label,'query'=>$query];return $out;
+}
+function tp_scope(array $row,string $municipality,string $locality,array $cat):bool{
+ $m=location_norm(location_clean_label($municipality));$l=location_norm(location_clean_label($locality));$rm=location_norm(location_clean_label((string)($row['municipality']??'')));$rl=location_norm(location_clean_label((string)($row['locality']??'')));$z=location_norm(location_clean_label((string)($row['zone']??'')));
+ if($rm!==''&&$rm!==$m)return false;
+ if($l!==''){
+  if($rl!==''&&$rl!==$l)return false;
+  return $rl===$l&&($rm===$m||$z===$l||$z===$m.' '.$l||$z===$l.' '.$m)||$rl===''&&($z===$l||$z===$m.' '.$l||$z===$l.' '.$m);
+ }
+ if($rm===$m||$z===$m)return true;
+ foreach(array_keys($cat[$municipality]??[]) as $lo){$n=location_norm($lo);if($z===$n||$z===$m.' '.$n||$z===$n.' '.$m)return true;}
+ return false;
+}
+function tp_duplicate(array $d,array $e):array{
+ $hits=imp_matches(imp_index($d['companies']),$e);
+ $n=imp_norm($e['name']??'');$t=imp_norm($e['trade_name']??'');$phone=aq_phone_key($e['phone']??'');$address=aq_address_key($e['address']??'');
+ foreach($d['companies'] as $id=>$x){
+  $xn=imp_norm($x['name']??'');$xt=imp_norm($x['trade_name']??'');
+  if(($n!==''&&in_array($n,[$xn,$xt],true))||($t!==''&&in_array($t,[$xn,$xt],true))||($phone!==''&&$phone===aq_phone_key($x['phone']??'')&&$address!==''&&$address===aq_address_key($x['address']??'')))$hits[]=(string)$id;
+ }
+ return array_values(array_unique($hits));
+}
+function tp_same(array $a,array $b):bool{
+ $na=imp_nif($a['nif']??'');$nb=imp_nif($b['nif']??'');if($na!==''&&$nb!=='')return $na===$nb;
+ $n=imp_norm($a['name']??'');$t=imp_norm($b['name']??'');return $n!==''&&$n===$t&&location_norm(company_zone_label($a))===location_norm(company_zone_label($b));
+}
+function tp_next(array $j):?array{
+ if(count($j['history'])>=$j['budget'])return null;
+ $base=count($j['plan']);$discover=0;$refine=0;
+ foreach($j['history'] as $h){if($h['kind']==='discover')$discover++;if($h['kind']==='refine')$refine++;}
+ if($discover<$base)return ['kind'=>'discover']+$j['plan'][$discover];
+ if($refine<4&&($j['dry']??0)<2&&count($j['history'])<$j['budget']-1){
+  $variants=['Buscar empresas omitidas usando denominaciones alternativas y fuentes distintas','Explorar edificios y calles de las oficinas ya encontradas y sus directorios de inquilinos','Contrastar listados de asociaciones, registros empresariales públicos y webs de grupos','Última búsqueda de empresas no encontradas con nombres comerciales alternativos'];
+  return ['kind'=>'refine','label'=>'Ampliación '.($refine+1),'query'=>$variants[$refine]];
+ }
+ foreach($j['rows'] as $id=>$r)if(empty($r['duplicates'])&&empty($r['verified'])&&empty($r['imported']))return ['kind'=>'verify','label'=>'Comprobación individual: '.$r['data']['name'],'query'=>'','candidate'=>(string)$id];
+ return null;
+}
+function tp_query(array $j,array $step):string{
+ $territory=$j['municipality'].($j['locality']!==''?', '.$j['locality']:'').', Tenerife, España';
+ if($step['kind']==='verify')return aq_query($j['rows'][$step['candidate']]['data']).' Confirma expresamente oficina física en '.$territory.' y la actividad '.$j['sector'].'.';
+ $seen=[];foreach($j['rows'] as $r)$seen[]=$r['data']['name'];$seen=array_slice($seen,-60);
+ return 'Prospección territorial de oficinas físicas del sector '.$j['sector'].' exclusivamente en '.$territory.'. Línea: '.$step['query'].'. Busca de forma amplia y prioriza empresas distintas, pequeñas y grandes. Comprueba dirección de oficina física y actividad, no meras ofertas de trabajo o cobertura comercial. Devuelve municipio, localidad y CP explícitos, nombre público, razón social si consta, contacto corporativo y una fuente exacta por resultado. No supongas interés FEOE. '.($seen?'Empresas ya descubiertas en esta investigación pública: '.implode('; ',$seen).'. Prioriza otras empresas.':'');
+}
+function tp_ingest(array &$j,array $rows,array $d,array $cat,array $step):array{
+ $stats=['received'=>count($rows),'new'=>0,'known'=>0,'repeated'=>0,'outside'=>0,'related'=>0,'verified'=>0];
+ foreach($rows as $e){
+  if(!is_array($e)||!aw_url($e['source']??'')||!tp_scope($e,$j['municipality'],$j['locality'],$cat)||trim((string)($e['address']??''))===''){$stats['outside']++;continue;}
+  $e['municipality']=$j['municipality'];if($j['locality']!=='')$e['locality']=$j['locality'];
+  $e['zone']=$j['municipality'].($j['locality']!==''?' · '.$j['locality']:'');
+  if($step['kind']==='verify')continue;
+  $same=null;$related=[];foreach($j['rows'] as $id=>$r){
+   if(tp_same($r['data'],$e)){$same=$id;break;}
+   $phone=aq_phone_key($e['phone']??'');$addr=aq_address_key($e['address']??'');
+   if($phone!==''&&$phone===aq_phone_key($r['data']['phone']??'')&&$addr!==''&&$addr===aq_address_key($r['data']['address']??''))$related[]=(string)$id;
+  }
+  if($same!==null){$j['rows'][$same]['sources']=array_values(array_unique(array_merge($j['rows'][$same]['sources'],[$e['source']])));$stats['repeated']++;continue;}
+  if(count($j['rows'])>=500)continue;
+  $dup=tp_duplicate($d,$e);$id=uid();$j['rows'][$id]=['data'=>$e,'sources'=>[$e['source']],'duplicates'=>$dup,'related'=>$related,'verified'=>false,'imported'=>false];
+  if($related){$stats['related']++;foreach($related as $other)$j['rows'][$other]['related'][]=$id;}
+  if($dup)$stats['known']++;else $stats['new']++;
+ }
+ if($step['kind']==='verify'){
+  $id=$step['candidate'];$r=&$j['rows'][$id];$matching=array_values(array_filter($rows,fn($e)=>is_array($e)&&aw_url($e['source']??'')&&tp_scope($e,$j['municipality'],$j['locality'],$cat)&&aq_identity($r['data'],$e)&&trim((string)($e['address']??''))!==''));
+  $col=aq_collect($r['data'],$matching);$r['verified']=true;$r['verification_matches']=$col['matches'];$r['verification_conflicts']=$col['conflicts'];$r['field_sources']??=[];
+  foreach($matching as $e)$r['sources'][]=$e['source'];$r['sources']=array_values(array_unique($r['sources']));
+  foreach($col['candidates'] as $k=>$v){$r['data'][$k]=$v['value'];$r['field_sources'][$k]=$v['source'];}
+  $r['duplicates']=tp_duplicate($d,$r['data']);$stats['verified']=$col['matches']?1:0;unset($r);
+ }
+ if($step['kind']==='refine')$j['dry']=$stats['new']===0?($j['dry']??0)+1:0;
+ return $stats;
+}
+function tp_job(array $d,string $owner):?array{return $d['territorial_prospecting'][$owner]??null;}
+function tp_action(string $action,array &$d):string{
+ require_admin();$owner=ai_owner();$cid=$d['settings']['active'];editable($d,$cid);$back='?v=territorial_prospecting';$j=tp_job($d,$owner);
+ if($action==='tp_create'){
+  if($j)fail('Conserve o descarte expresamente la investigación anterior antes de crear otra.',409);
+  $m=field('municipality',100);$l=location_clean_label(field('locality',100));$sector=field('sector',160);$profile=field('profile',30);$budget=integer('budget',40);
+  if(!in_array($m,location_municipalities(),true)||!$sector||!in_array($profile,['advisory','ett','general'],true)||$budget<8||field('confirm')!=='yes')fail('Complete los filtros y autorice de 8 a 40 consultas API.');
+  $cat=location_catalogue();if($l!==''&&isset($cat[$m])){$l=location_catalogue_key($l,array_keys($cat[$m]));if(!isset($cat[$m][$l]))fail('Localidad no asociada al municipio.');}
+  $lines=tp_lines($profile);$plan=tp_plan($profile,array_keys($lines));
+  $d['territorial_prospecting'][$owner]=['id'=>uid(),'course'=>$cid,'municipality'=>$m,'locality'=>$l,'sector'=>$sector,'profile'=>$profile,'budget'=>$budget,'plan'=>$plan,'history'=>[],'rows'=>[],'dry'=>0,'attempt'=>null,'state'=>'Preparada','created'=>time(),'revision'=>uid()];return $back;
+ }
+ if(!$j||$j['course']!==$cid||!hash_equals($j['id'],field('job')))fail('Investigación no disponible',409);
+ if(!empty($j['attempt'])&&time()-$j['attempt']['started']<180)fail('Hay una consulta en curso. No se puede modificar la investigación.',409);
+ if($action==='tp_discard'){if(field('confirm')!=='yes')fail('Confirme descartar la investigación.');unset($d['territorial_prospecting'][$owner]);return $back;}
+ if($action==='tp_resume'){
+  if(field('confirm')!=='yes')fail('Confirme que ha revisado el consumo y desea continuar.');
+  if(!empty($j['attempt'])){$j['history'][]=$j['attempt']['step']+['state'=>'Sin confirmar','at'=>time(),'stats'=>[]];$j['attempt']=null;}
+  $j['state']=tp_next($j)?'Preparada':'Finalizada';$j['revision']=uid();$d['territorial_prospecting'][$owner]=$j;return $back;
+ }
+ if($action!=='tp_import'||field('confirm')!=='yes'||!hash_equals($j['revision'],field('revision')))fail('Revise nuevamente los resultados.',409);
+ $selected=$_POST['selected']??[];if(!is_array($selected)||!$selected||count($selected)>500)fail('Seleccione empresas.');
+ foreach($selected as $id)if(!is_string($id)||!isset($j['rows'][$id]))fail('Selección no válida.');
+ $added=0;$skipped=0;foreach(array_unique($selected) as $id){
+  $r=&$j['rows'][$id];$e=$r['data'];$dup=tp_duplicate($d,$e);
+  if($r['imported']||$dup||!empty($r['related'])||!aw_url($e['source']??'')){$r['duplicates']=$dup;$skipped++;unset($r);continue;}
+  $e=aq_new_location($e);$source=$e['source'];unset($e['source']);$newid=uid();
+  $query=rawurlencode($e['name'].' '.$e['address'].' '.$j['municipality'].' Tenerife España');$e['map']='https://www.google.com/maps/search/?api=1&query='.$query;$e['route']='https://www.google.com/maps/dir/?api=1&destination='.$query;
+  $e+=['sites'=>[],'tutors'=>[]];$e['location_source']=$source;$e['research_source']=$source;$e['research_sources']=$r['sources'];$e['research_at']=date(DATE_ATOM);$e['research_reviewed_by']=$owner;$d['companies'][$newid]=$e;
+  foreach($r['field_sources']??[] as $k=>$s)$d['directory_verification'][$newid][$k]=['source'=>$s,'at'=>date(DATE_ATOM),'actor'=>$owner];
+  $r['imported']=true;$r['company']=$newid;unset($r);audit($d,'Empresa incorporada desde prospección territorial revisada',$cid,$newid);$added++;
+ }
+ $j['revision']=uid();$d['territorial_prospecting'][$owner]=$j;flash($added.' empresas incorporadas; '.$skipped.' posibles coincidencias o relaciones omitidas.');return $back;
+}
+function tp_status(array $j):array{
+ $new=0;$known=0;$related=0;$verified=0;$imported=0;
+ foreach($j['rows'] as $r){if($r['duplicates'])$known++;else $new++;if($r['related'])$related++;if(!empty($r['verification_matches']))$verified++;if($r['imported'])$imported++;}
+ return ['state'=>$j['state'],'done'=>count($j['history']),'budget'=>$j['budget'],'new'=>$new,'known'=>$known,'related'=>$related,'verified'=>$verified,'imported'=>$imported,'revision'=>$j['revision'],'next'=>tp_next($j)['label']??'','stop'=>in_array($j['state'],['Finalizada','Error','Sin confirmar'],true)];
+}
+function tp_step(array &$d,array $cfg,string $dir,$lock):never{
+ require_admin();$owner=ai_owner();$cid=$d['settings']['active'];editable($d,$cid);$j=tp_job($d,$owner);$p=$d['ai_profiles'][$owner]??[];
+ if(!$j||$j['course']!==$cid||!hash_equals($j['id'],field('job'))||!hash_equals($j['revision'],field('revision')))aq_json(['error'=>'Investigación o revisión no vigente. Recargue la página.'],409);
+ if(!empty($j['attempt']))aq_json(['error'=>'Consulta en curso o sin confirmar. Revise el consumo antes de continuar.'],409);
+ if(in_array($j['state'],['Error','Sin confirmar','Finalizada'],true))aq_json(tp_status($j));
+ if(($p['provider']??'')!=='openai'||empty($p['secret']))aq_json(['error'=>'Configure su clave y modelo OpenAI compatible.'],409);
+ $step=tp_next($j);if(!$step){$j['state']='Finalizada';$d['territorial_prospecting'][$owner]=$j;save_db($dir,$d);aq_json(tp_status($j));}
+ $wait=15-(time()-(int)($p['last_request']??0));if($wait>0)aq_json(['wait'=>$wait+1]+tp_status($j));
+ $token=uid();$j['attempt']=['token'=>$token,'started'=>time(),'step'=>$step];$j['state']='Consultando';$d['territorial_prospecting'][$owner]=$j;$d['ai_profiles'][$owner]['last_request']=time();save_db($dir,$d);
+ flock($lock,LOCK_UN);
+ try{$r=aw_request($p,$owner,$dir,tp_query($j,$step),$step['kind']==='verify'?5:15);}catch(Throwable $e){$r=['error'=>'Consulta no confirmada. Compruebe el consumo antes de continuar.'];}
+ if(!flock($lock,LOCK_EX))aq_json(['error'=>'No se pudo confirmar el guardado. Revise el consumo.'],503);
+ $d=load_db($dir);$j=tp_job($d,$owner);
+ if(!$j||($j['attempt']['token']??'')!==$token||!auth_session_valid($d,$cfg,$_SESSION))aq_json(['error'=>'La investigación o sesión cambió.'],409);
+ $j['attempt']=null;$log=$step+['at'=>time(),'diagnostic'=>$r['diagnostic']??[]];
+ if(isset($r['error'])){$j['state']='Error';$log['state']='Error';$log['note']=$r['error'];$log['stats']=[];}
+ else{$log['state']='Completada';$log['stats']=tp_ingest($j,$r['rows']??[],$d,location_catalogue(),$step);$j['state']='Preparada';}
+ $j['history'][]=$log;$j['revision']=uid();if($j['state']!=='Error'&&!tp_next($j))$j['state']='Finalizada';
+ $d['territorial_prospecting'][$owner]=$j;save_db($dir,$d);aq_json(tp_status($j)+['last'=>$log]);
+}
+function tp_ui(array $d):void{
+ require_admin();$owner=ai_owner();$cid=$d['settings']['active'];$j=tp_job($d,$owner);$p=$d['ai_profiles'][$owner]??[];
+ echo '<div class="workspace"><h1>Prospección territorial por fases</h1><p>Investigación acumulativa con líneas de búsqueda alternativas, contraste con el directorio y comprobaciones individuales. Las cifras no certifican un censo completo.</p>';
+ if(!$j){
+  echo '<section class="card"><h2>Crear investigación</h2>';form_start('tp_create');$ms=location_municipalities();select_field('municipality','Municipio',array_combine($ms,$ms),'Arona');input('locality','Localidad concreta (vacío: municipio completo)');input('sector','Actividad o sector','','text',true);select_field('profile','Estrategia',['advisory'=>'Asesorías fiscales, contables y laborales','ett'=>'Empresas de trabajo temporal','general'=>'Otro sector'],'general');input('budget','Máximo de peticiones API (8–40)',20,'number',true);echo '<p>Se ejecutan ocho líneas iniciales, hasta cuatro ampliaciones y, con el presupuesto restante, verificaciones individuales. El criterio de saturación (dos ampliaciones sin empresas nuevas) es orientativo. Cada petición puede realizar varias operaciones web y tener coste variable.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> Autorizo como máximo el número indicado de peticiones API al iniciar la ejecución.</label>';end_form('Preparar investigación');echo '</section></div>';return;
+ }
+ $status=tp_status($j);echo '<section class="card"><h2>'.h($j['sector'].' · '.$j['municipality'].' · '.$j['locality']).'</h2><p>Estado: <strong>'.h($j['state']).'</strong> · Presupuesto: '.h($status['done']).'/'.h($j['budget']).' peticiones consumidas o no confirmadas.</p><div class="metrics">';foreach(['new'=>'Nuevas candidatas','known'=>'Coincidencias con directorio','related'=>'Posibles marcas relacionadas','verified'=>'Comprobaciones con coincidencia','imported'=>'Importadas'] as $k=>$label)panel_metric($label,$status[$k]);echo '</div>';
+ if($j['course']!==$cid){echo '<p class="notice">Investigación de otro curso. Consulte o solicite al administrador su cierre.</p></section></div>';return;}
+ if(!empty($j['attempt']))echo '<p class="notice">Consulta en curso o sin confirmar; no se reenvía automáticamente.</p>';
+ if(!empty($j['attempt'])||$j['state']==='Error'){if(empty($j['attempt'])||time()-$j['attempt']['started']>=180){form_start('tp_resume',['job'=>$j['id']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado el consumo; continuar con la siguiente fase sin repetir automáticamente la anterior.</label>';end_form('Reanudar investigación');}}
+ elseif($j['state']!=='Finalizada'&&($p['provider']??'')==='openai'&&!empty($p['secret'])){
+  echo '<div data-tp-root data-job="'.h($j['id']).'" data-revision="'.h($j['revision']).'" data-csrf="'.h($_SESSION['csrf']).'"><label class="check"><input type="checkbox" data-tp-confirm> Autorizo las peticiones restantes del presupuesto indicado.</label><div class="actions"><button type="button" data-tp-start>Ejecutar / continuar investigación</button><button type="button" class="secondary" data-tp-stop disabled>Detener después de la consulta actual</button></div><progress data-tp-progress value="'.h($status['done']).'" max="'.h($j['budget']).'"></progress><p data-tp-status role="status" aria-live="polite">'.h($status['next']).'</p><p data-tp-count></p></div>';
+ }elseif($j['state']!=='Finalizada')echo '<p>Configure OpenAI en Mi asistente de IA.</p>';
+ echo '<p>La ejecución requiere mantener abierta esta pantalla. Los resultados de cada petición quedan guardados y se pueden reanudar al regresar. No se importan automáticamente.</p></section><section class="card"><h2>Informe de cobertura</h2><div class="scroll"><table><thead><tr><th>Línea</th><th>Estado</th><th>Nuevas</th><th>Ya registradas</th><th>Repetidas</th><th>Sin oficina/ubicación acreditada</th><th>Fuentes</th></tr></thead><tbody>';
+ foreach($j['history'] as $h){$s=$h['stats']??[];echo '<tr><td>'.h($h['label']).'</td><td>'.h($h['state']).(!empty($h['note'])?' · '.h($h['note']):'').'</td>';foreach(['new','known','repeated','outside'] as $k)echo '<td>'.h($s[$k]??'—').'</td>';echo '<td>'.h($h['diagnostic']['sources']??'—').'</td></tr>';}
+ echo '</tbody></table></div><p>Líneas iniciales previstas: '.h(implode(' · ',array_column($j['plan'],'label'))).'. Ampliaciones consecutivas sin candidatas nuevas: '.h($j['dry']).'. Las búsquedas sin resultado no prueban ausencia de empresas; las comprobaciones individuales dependen del presupuesto disponible.</p></section><section class="card"><h2>Empresas descubiertas</h2>';
+ form_start('tp_import',['job'=>$j['id'],'revision'=>$j['revision']]);echo '<button type="button" class="secondary" data-tp-select>Marcar todas las candidatas importables</button>';
+ foreach($j['rows'] as $id=>$r){$e=$r['data'];$dup=tp_duplicate($d,$e);echo '<details><summary>'.h($e['name'].' · '.$e['address']).'</summary><p>'.h(implode(' · ',array_filter([$e['trade_name']??'',$e['nif']??'',$e['sector']??'',$e['zone']??'',$e['phone']??'',$e['emails']??'']))).'</p>';
+ foreach($r['sources'] as $s){location_anchor($s,'Fuente pública');echo ' ';}
+ if(!empty($r['verification_matches']))echo '<p>Comprobación individual con coincidencia. Revise los datos.</p>';elseif($r['verified'])echo '<p>Comprobación sin coincidencia inequívoca.</p>';else echo '<p>Sin comprobación individual adicional.</p>';
+ if($r['imported'])echo '<p>Ya incorporada.</p>';elseif($dup){echo '<p>Posibles fichas existentes: ';foreach($dup as $x)echo '<a href="?v=shared_directory&amp;e='.h($x).'">'.h($d['companies'][$x]['name']).'</a> ';echo '</p>';}elseif($r['related']){echo '<p>Posible marca relacionada (teléfono y dirección coincidentes). Revise manualmente antes de crear fichas independientes.</p>';}else echo '<label class="check"><input type="checkbox" name="selected[]" value="'.h($id).'"> He comprobado oficina, actividad e identidad; incorporar.</label>';
+ echo '</details>';}
+ echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la revisión de las fuentes de las candidatas seleccionadas.</label>';end_form('Incorporar seleccionadas');echo '</section><section class="card">';form_start('tp_discard',['job'=>$j['id']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Descartar los resultados restantes de esta investigación (no borra empresas incorporadas).</label>';end_form('Cerrar investigación');echo '</section></div>';
 }

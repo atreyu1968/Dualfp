@@ -274,3 +274,17 @@ rc_check(aq_local_patch(['zone'=>'Alcalá'],$cat)===['municipality'=>'Guía de I
 rc_check(aq_identity(['name'=>'Marca ficticia','zone'=>'Guía de Isora','phone'=>'922 851 256','address'=>'Calle Las Veredas 12'],['name'=>'Empresa ficticia SL','trade_name'=>'Marca ficticia','zone'=>'Guía de Isora','phone'=>'+34 922851256','address'=>'C/ Las Veredas 12 bajo']),'Identidad con marca y datos de contacto coincidentes');
 $e=['name'=>'Prueba'];$r=['version'=>2,'snapshot'=>aq_snapshot($e),'state'=>'Sin datos adicionales'];
 rc_check(aq_processed($e,$r)&&!aq_processed($e,array_replace($r,['state'=>'Error de consulta'])),'Procesadas distingue resultados terminados de errores');
+
+$tpCat=['Arona'=>['Los Cristianos'=>['38650'],'Las Américas'=>['38660']],'Adeje'=>['Costa Adeje'=>['38660']]];
+rc_check(count(tp_plan('advisory',array_keys(tp_lines('advisory'))))===8,'Prospección ocho líneas iniciales');
+$tpRow=['name'=>'Despacho ficticio','zone'=>'Los Cristianos','municipality'=>'Arona','locality'=>'Los Cristianos','address'=>'Calle Ficticia 1','phone'=>'922111111','source'=>'https://example.invalid/a'];
+rc_check(tp_scope($tpRow,'Arona','Los Cristianos',$tpCat)&&!tp_scope(array_replace($tpRow,['municipality'=>'Adeje']),'Arona','Los Cristianos',$tpCat),'Filtro territorial excluye municipio ajeno');
+$tp=['municipality'=>'Arona','locality'=>'Los Cristianos','sector'=>'Asesorías','plan'=>tp_plan('advisory',array_keys(tp_lines('advisory'))),'budget'=>20,'history'=>[],'rows'=>[],'dry'=>0,'state'=>'Preparada','revision'=>'test'];
+$tpD=['companies'=>[]];$st=tp_next($tp);$s=tp_ingest($tp,[$tpRow,$tpRow,array_replace($tpRow,['name'=>'Fuera','municipality'=>'Adeje'])],$tpD,$tpCat,$st);
+rc_check($s['new']===1&&$s['repeated']===1&&$s['outside']===1&&count($tp['rows'])===1,'Acumula sin repetir y descarta zona incompatible');
+$s=tp_ingest($tp,[array_replace($tpRow,['name'=>'Marca relacionada'])],$tpD,$tpCat,$st);rc_check($s['related']===1&&count($tp['rows'])===2,'Marca relacionada no se fusiona');
+foreach($tp['plan'] as $line)$tp['history'][]=['kind'=>'discover']+$line;
+rc_check(tp_next($tp)['kind']==='refine','Ampliación después de todas las líneas');
+$tp['history'][]=['kind'=>'refine'];$tp['history'][]=['kind'=>'refine'];$tp['dry']=2;
+rc_check(tp_next($tp)['kind']==='verify','Saturación da paso a comprobación individual');
+$tp['budget']=count($tp['history']);rc_check(tp_next($tp)===null,'No supera presupuesto autorizado');

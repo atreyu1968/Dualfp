@@ -307,6 +307,18 @@ with tempfile.TemporaryDirectory() as td:
    post(newco,'company_complete_save',name='Empresa nueva ficticia',nif='B12345678',contact='Responsable ficticio',emails='onboard@example.invalid',phone='922111112',sector='Servicios',address='Calle Ficticia 1',municipality='Arona',locality='Los Cristianos',postal_code='38650')
    check(db()['companies'][newid]['address']=='Calle Ficticia 1','datos obligatorios persistidos sin exigir web')
    check('Completar ficha empresarial' not in get(newco,'select_course').text,'desbloqueo tras completar datos')
+   # Territorial research: no paid provider; prepare, check permissions and persist.
+   check(get(a,'territorial_prospecting').status_code==200,'prospección territorial accesible')
+   check(get(teacher,'territorial_prospecting').status_code==403,'prospección territorial reservada a administración')
+   post(a,'tp_create',expect=400,municipality='Arona',locality='Los Cristianos',sector='Asesorías',profile='advisory',budget=7,confirm='yes')
+   post(a,'tp_create',municipality='Arona',locality='Los Cristianos',sector='Asesorías',profile='advisory',budget=20,confirm='yes')
+   d=db();job=next(iter(d['territorial_prospecting'].values()))
+   check(len(job['plan'])==8 and job['budget']==20 and job['history']==[],'plan persistido sin consumo API')
+   post(a,'tp_step',expect=409,job=job['id'],revision=job['revision'])
+   check(next(iter(db()['territorial_prospecting'].values()))['history']==[],'sin clave no se consume presupuesto')
+   post(a,'tp_create',expect=409,municipality='Arona',locality='',sector='ETT',profile='ett',budget=20,confirm='yes')
+   post(a,'tp_discard',job=job['id'],confirm='yes')
+   check(not db()['territorial_prospecting'],'descartar explícitamente cierra investigación')
    # Change only the isolated fixture, preserving the existing password hash.
    before=db();before['accounts']['company']['company']=e2
    (data/'data.json').write_text(json.dumps(before))

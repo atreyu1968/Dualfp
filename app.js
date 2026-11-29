@@ -264,3 +264,26 @@ for(const form of document.querySelectorAll('form')){
   finally{submit.disabled=false;}
  });
 }
+
+
+/* Territorial research: one persisted API request at a time; stop after current. */
+for(const root of document.querySelectorAll('[data-tp-root]')){
+ const start=root.querySelector('[data-tp-start]'),stop=root.querySelector('[data-tp-stop]'),confirm=root.querySelector('[data-tp-confirm]'),progress=root.querySelector('[data-tp-progress]'),status=root.querySelector('[data-tp-status]'),count=root.querySelector('[data-tp-count]');let running=false,halt=false,revision=root.dataset.revision;
+ stop.addEventListener('click',()=>{halt=true;stop.disabled=true;});
+ start.addEventListener('click',async()=>{
+  if(running)return;if(!confirm.checked){status.textContent='Autorice las peticiones restantes.';return;}
+  running=true;halt=false;start.disabled=true;stop.disabled=false;confirm.disabled=true;
+  try{while(!halt){
+   const b=new URLSearchParams({action:'tp_step',csrf:root.dataset.csrf,job:root.dataset.job,revision});
+   const previous=status.textContent;let sec=0;status.textContent='Consultando: '+previous;
+   const tick=setInterval(()=>{sec++;count.textContent='Tiempo de la petición: '+sec+' s';},1000);
+   let r;try{const res=await fetch(location.href,{method:'POST',body:b,credentials:'same-origin',cache:'no-store',redirect:'error'});r=await res.json();if(!res.ok)throw new Error(r.error||'HTTP '+res.status);}finally{clearInterval(tick);}
+   revision=r.revision||revision;progress.value=r.done;count.textContent=r.done+'/'+r.budget+' peticiones · '+r.new+' nuevas · '+r.known+' conocidas · '+r.verified+' comprobadas';
+   if(r.stop){status.textContent=r.state+(r.last?.note?' · '+r.last.note:'')+'. Recargue para revisar el informe y resultados.';break;}
+   status.textContent=r.next||'Siguiente fase';
+   if(r.wait){for(let i=r.wait;i>0&&!halt;i--){count.textContent='Intervalo de API: '+i+' s';await new Promise(resolve=>setTimeout(resolve,1000));}}
+  }}catch(e){status.textContent='Ejecución detenida: '+e.message+'. Recargue y compruebe el consumo antes de continuar.';}
+  finally{running=false;stop.disabled=true;start.disabled=false;confirm.disabled=false;if(halt)status.textContent='Detenida. Resultados guardados; puede continuar o recargar para revisarlos.';}
+ });
+}
+for(const button of document.querySelectorAll('[data-tp-select]'))button.addEventListener('click',()=>{const fields=[...button.closest('form').querySelectorAll('input[name="selected[]"]')],all=fields.every(x=>x.checked);fields.forEach(x=>x.checked=!all);});
