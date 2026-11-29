@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """BORME candidate discovery. Read-only; outputs JSONL for manual validation."""
-import argparse, datetime as dt, json, re, time
+import argparse, datetime as dt, json, re, time, subprocess
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from urllib.parse import urlparse
@@ -15,7 +15,7 @@ class TextParser(HTMLParser):
         self.parts = []
     def handle_data(self, data):
         self.parts.append(data)
-def get(url, accept):
+def get(url, accept, binary=False):
     p = urlparse(url)
     if p.scheme != "https" or p.hostname not in ("www.boe.es", "boe.es"):
         raise ValueError("Unexpected source")
@@ -25,7 +25,7 @@ def get(url, accept):
         b = r.read(12_000_001)
         if len(b) > 12_000_000:
             raise ValueError("Response too large")
-        return b.decode("utf-8")
+        return b if binary else b.decode("utf-8")
 def ids(obj):
     if isinstance(obj, dict):
         for v in obj.values():
@@ -35,10 +35,14 @@ def ids(obj):
             yield from ids(v)
     elif isinstance(obj, str):
         yield from re.findall(r"BORME-A-\d{4}-\d+-38\b", obj)
-def extract(html, ident, day):
-    parser = TextParser()
-    parser.feed(html)
-    plain = re.sub(r"\s+", " ", " ".join(parser.parts))
+def extract(html, ident, day, source=None, is_text=False):
+    if is_text:
+        plain = html
+    else:
+        parser = TextParser()
+        parser.feed(html)
+        plain = " ".join(parser.parts)
+    plain = re.sub(r"\s+", " ", plain)
     blocks = re.split(r"\b(\d{4,8})\s*[-–]\s*", plain)
     for i in range(1, len(blocks)-1, 2):
         number, body = blocks[i:i+2]
@@ -48,7 +52,28 @@ def extract(html, ident, day):
         address = re.search(r"(?:Cambio de domicilio social\.|Domicilio:)\s*(.{1,350}?)\s*\(("+"|".join(MUNICIPIOS)+r")\)", body, re.I)
         if not address:
             continue
-        yield {"denominacion":name.group(1).strip(), "domicilio_social":address.group(1).strip(), "municipio":address.group(2).upper(), "publicacion":day, "referencia":ident+":"+number, "fuente":BASE+"/diario_borme/txt.php?id="+ident, "estado":"pendiente_revision", "centro_trabajo_confirmado":False}
+        yield {"denominacion":name.group(1).strip(), "domicilio_social":address.group(1).strip(), "municipio":address.group(2).upper(), "publicacion":day, "referencia":ident+":"+number, "fuente":source or BASE+"/diario_borme/txt.php?id="+ident, "estado":"pendiente_revision", "centro_trabajo_confirmado":False}
+def pdf_text(ident, day):
+    url = BASE + "/borme/dias/" + day.strftime("%Y/%m/%d") + "/pdfs/" + ident + ".pdf"
+    raw = get(url, "application/pdf", binary=True)
+    if not raw.startswith(b"%PDF-"):
+        raise ValueError("Invalid PDF")
+    result = subprocess.run(["pdftotext", "-enc", "UTF-8", "-", "-"], input=raw,
+                            capture_output=True, timeout=45, check=True)
+    return result.stdout.decode("utf-8"), url
+
+def read_document(ident, day):
+    url = BASE + "/diario_borme/txt.php?id=" + ident
+    try:
+        html = get(url, "text/html")
+        if re.search(r"\d{4,8}\s*[-–]", html) and "R.M." in html:
+            return html, url, False
+    except HTTPError as e:
+        if e.code not in (404, 406):
+            raise
+    text, url = pdf_text(ident, day)
+    return text, url, True
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--desde", required=True, type=dt.date.fromisoformat)
@@ -74,7 +99,8 @@ def main():
                 continue
             for ident in sorted(set(ids(payload))):
                 time.sleep(1)
-                for row in extract(get(BASE+"/diario_borme/txt.php?id="+ident,"text/html"),ident,day.isoformat()):
+                document, source, is_text = read_document(ident, day)
+                for row in extract(document, ident, day.isoformat(), source, is_text):
                     if row["referencia"] not in seen:
                         seen.add(row["referencia"])
                         out.write(json.dumps(row,ensure_ascii=False)+"\n")
