@@ -85,6 +85,23 @@ try{
  $profile['emails']='invalid';$profile['phone']='000';$profile['locality']='';$profile['zone']='Los Cristianos';
  ds_check(ds_quality($profile)['score']===65&&ds_quality($profile)['priority']==='high','invalid contacts and missing actual locality');
  ds_check(ds_quality([])['score']===0&&ds_quality([])['priority']==='critical','empty profile critical');
+ $qualityData=['settings'=>['active'=>'2026-2027'],'courses'=>['2026-2027'=>['closed'=>false]],'companies'=>[]];
+ for($i=0;$i<65;$i++)$qualityData['companies']['q'.$i]=['name'=>'Empresa '.$i,'municipality'=>'Arona','website'=>''];
+ $qualityData['companies']['known']=['name'=>'Web conocida','municipality'=>'Arona','website'=>'https://example.com/'];
+ $qualityData['companies']['deleted']=['name'=>'Eliminada','municipality'=>'Arona','directory_state'=>'deleted'];
+ $qualityData['companies']['other']=['name'=>'Otro municipio','municipality'=>'Adeje','website'=>''];
+ $qualityData['companies']['unsafe']=['name'=>'Web incompatible','municipality'=>'Arona','website'=>'http://example.com/'];
+ $selection=ds_quality_selection($qualityData,'Arona','','');
+ ds_check(count($selection['web'])===65&&$selection['corporate']===['known'],'filtered bulk selection spans all pages and excludes incompatible or deleted companies');
+ ds_check(ds_quality_selection($qualityData,'Arona','','website')['corporate']===[],'missing field filter enforced');
+ ds_check(ds_quality_selection($qualityData,'Arona','','',['q0','known','other','deleted'])===['web'=>['q0'],'corporate'=>['known']],'manual selection intersects current eligible filters');
+ ds_check(ds_throws(fn()=>ds_quality_selection($qualityData,'Arona','','',array_keys($qualityData['companies']))),'manual selection limited to 50');
+ ds_check(ds_throws(fn()=>ds_quality_selection($qualityData,'Invalid municipality','','')),'invalid filter rejected');
+ $_GET=['quality_town'=>'Arona'];ob_start();ds_quality_ui($qualityData);$markup=ob_get_clean();
+ ds_check(substr_count($markup,'name="discovery_company_ids[]"')===50&&str_contains($markup,'quality_corporate')&&str_contains($markup,'quality_web'),'quality panel renders page selection and both operations');
+ $qualityData['courses']['2026-2027']['closed']=true;
+ ob_start();ds_quality_ui($qualityData);$markup=ob_get_clean();
+ ds_check(!str_contains($markup,'name="discovery_company_ids[]"')&&!str_contains($markup,'Investigar selección'),'closed course quality panel read only');
  echo "Discovery suite passed\n";
 }finally{
  $db=null;foreach(glob($dir.'/*')?:[] as $file)if(is_file($file))unlink($file);rmdir($dir);
