@@ -232,3 +232,10 @@ tr.needs-reactivation>td{background:#dbeafe!important;color:#1e40af}tr.needs-rea
 .fc-planner [hidden]{display:none!important}.fc-planner details{margin:12px 0}.fc-planner .fc-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.fc-plan-day{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;padding:4px;border:1px solid #d5e0e1;border-radius:6px;cursor:pointer;text-align:center}.fc-plan-day input{width:auto;margin:0}.fc-plan-day:has(input:checked){background:#d7ede5;border-color:#087d70}.fc-plan-day.closed{background:#eee;color:#666;cursor:not-allowed}.fc-plan-day small{font-size:10px}.fc-planner [data-fc-estimate]{font-weight:600}
 
 .aq-record{border-top:1px solid #d5e0e1;padding:12px 0}.aq-record p{margin:5px 0}.aq-record details{margin-top:7px}.aq-record label.check{margin:0}.aq-record [data-aq-row-status]{font-weight:600}.aq-record details table{margin-top:8px}[data-aq-progress]{padding:12px;margin:12px 0;border:1px solid #c7dddd;border-radius:8px;background:#edf8f7;color:#12383c}[data-aq-progress][hidden]{display:none!important}[data-aq-progress] progress{width:100%;accent-color:#087d70}
+
+/* DualFP Conecta: preserve official navy and turquoise on all headers. */
+.public-ui header .brand-lockup img,.private-ui .top-brand img,.error-header .brand-lockup img{filter:none;background:#fff;border-radius:6px;padding:4px 8px;box-sizing:border-box;object-fit:contain;}
+.public-ui header .brand-lockup img{width:clamp(170px,25vw,290px);max-height:52px;}
+.private-ui .top-brand img{width:clamp(130px,16vw,220px);max-height:44px;}
+.access-card .access-brand-logo{display:block;width:144px;height:144px;object-fit:contain;margin:0 auto 16px;}
+@media(max-width:600px){.public-ui header .brand-lockup img{width:180px;max-height:40px}.access-card .access-brand-logo{width:112px;height:112px;}}
