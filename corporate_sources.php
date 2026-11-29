@@ -296,6 +296,16 @@ function cs_admin_action(array &$d,string $dir):string{
  $mode=field('mode');$flag=$dir.'/corporate-enabled';
  try{
  if($mode==='pause'){if(is_file($flag)&&!unlink($flag))throw new RuntimeException('No se pudo pausar.');}
+ elseif(in_array($mode,['archive','retry'],true)){
+  cs_job_locked($dir,function()use($d,$dir,$mode){
+   $job=cs_job_load($dir);
+   if(!$job||$job['id']!==field('job')||$job['state']!=='completed')throw new RuntimeException('La investigación ha cambiado o sigue pendiente.');
+   $next=$mode==='retry'?cs_job_retry($d['companies'],$job):null;
+   cs_job_archive($dir,$job);
+   if($next)cs_job_save($dir,$next);
+   elseif(!unlink($dir.'/corporate-job.json'))throw new RuntimeException('No se pudo cerrar la cola.');
+  });
+ }
  elseif($mode==='resume'||$mode==='start'){
   if($mode==='start')cs_job_locked($dir,function()use($d,$dir){
    $old=cs_job_load($dir);
@@ -321,9 +331,15 @@ function cs_admin_ui(array $d,string $dir):void{
  if($job){
   $counts=cs_queue_counts($job);$total=array_sum($counts);echo '<p>'.h($total-$counts['pending']).' / '.h($total).' procesadas · '.h($counts['pending']).' pendientes · '.h($counts['processed']).' completas · '.h($counts['partial']).' parciales · '.h($counts['failed']).' fallidas</p><progress max="'.max(1,$total).'" value="'.($total-$counts['pending']).'"></progress>';
   if($edit&&$job['state']!=='completed'){form_start('cs_admin',['mode'=>$enabled?'pause':'resume']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form($enabled?'Pausar':'Reanudar');}
+  if($edit&&$job['state']==='completed'){
+   foreach(['archive'=>'Archivar investigación','retry'=>'Reintentar fallidas y parciales'] as $mode=>$label){
+    if($mode==='retry'&&!($counts['failed']+$counts['partial']))continue;
+    form_start('cs_admin',['mode'=>$mode,'job'=>$job['id']]);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmo conservar la investigación anterior en el historial.</label>';end_form($label);
+   }
+  }
   $filter=$_GET['corporate_state']??'all';if(!is_string($filter)||!in_array($filter,['all','pending','processed','partial','failed'],true))$filter='all';
   echo '<p>';foreach(['all'=>'Todas','pending'=>'Pendientes','processed'=>'Procesadas','partial'=>'Parciales','failed'=>'Fallidas'] as $k=>$label)echo '<a href="?v=public_sources&amp;corporate_state='.h($k).'">'.h($label).'</a> · ';echo '</p>';
-  if($edit)form_start('cs_review_results',['job'=>$job['id']]);
+  if($edit){form_start('cs_review_results',['job'=>$job['id']]);echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
   echo '<div class="scroll"><table><thead><tr><th>Selección</th><th>Empresa</th><th>Estado</th><th>Resultados</th></tr></thead><tbody>';
   $page=max(1,(int)($_GET['corporate_page']??1));$offset=($page-1)*50;$n=0;
   foreach($job['items'] as $id=>$item){if($filter!=='all'&&$item['state']!==$filter)continue;if($n++<$offset||$n>$offset+50)continue;echo '<tr><td>';if($edit&&in_array($item['state'],['processed','partial'],true))echo '<input type="checkbox" name="result_ids[]" value="'.h($id).'">';echo '</td><td>'.h($d['companies'][$id]['name']??$id).'</td><td>'.h($item['state']).'</td><td>';foreach($item['result']['result']['pages']??[] as $url=>$data){echo '<details><summary>'.h($url).'</summary><pre>'.h(json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre></details>';}foreach(cs_contact_proposals($d['companies'][$id]??[],$item) as $k=>$v)echo '<p>Propuesta '.h($k).': '.h($v['value']).'</p>';echo '</td></tr>';}
@@ -383,4 +399,21 @@ function cs_review_results(array &$d,string $dir):string{
   audit($d,'Revisión de investigación corporativa',$cid,$id);unset($p);
  }
  flash($linked.' referencias procesadas y '.$accepted.' campos completados. No se han sobrescrito datos.');return '?v=public_sources';
+}
+
+function cs_job_archive(string $dir,array $job):void{
+ if(($job['state']??'')!=='completed'||!preg_match('/^[a-f0-9]{32}$/D',$job['id']??''))throw new RuntimeException('Solo se pueden archivar investigaciones completadas.');
+ $folder=$dir.'/corporate-history';
+ if(is_link($folder)||(!is_dir($folder)&&!mkdir($folder,0700)&&!is_dir($folder)))throw new RuntimeException('Historial no disponible.');
+ $path=$folder.'/'.$job['id'].'.json';$tmp=tempnam($folder,'.history-');
+ if($tmp===false)throw new RuntimeException('No se pudo preparar el archivo.');
+ try{
+  $raw=json_encode($job,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+  if(!chmod($tmp,0600)||file_put_contents($tmp,$raw)!==strlen($raw)||!rename($tmp,$path))throw new RuntimeException('No se pudo archivar.');
+ }finally{if(is_file($tmp))unlink($tmp);}
+}
+function cs_job_retry(array $companies,array $job):array{
+ $ids=[];foreach($job['items'] as $id=>$item)if(in_array($item['state'],['failed','partial'],true))$ids[]=(string)$id;
+ $new=cs_queue_new($companies,$ids,true);if(!$new['items'])throw new RuntimeException('No hay investigaciones fallidas o parciales compatibles.');
+ $new['previous_job']=$job['id'];return $new;
 }
