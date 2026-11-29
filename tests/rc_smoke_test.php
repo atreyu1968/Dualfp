@@ -254,7 +254,7 @@ rc_check(company_zone_label(['municipality'=>'Arona','locality'=>'Arona'])==='Ar
 
 $full=['name'=>'Empresa','sector'=>'Administración','address'=>'Calle ficticia 1','municipality'=>'Guía de Isora','locality'=>'Alcalá','postal_code'=>'38686','website'=>'https://example.invalid','emails'=>'info@example.invalid','phone'=>'922111111'];
 rc_check(!aq_basic_missing($full)&&isset(aq_missing($full)['trade_name']),'Nombre comercial y NIF adicionales no cuentan como falta básica');
-rc_check(!aq_review_due($full,['snapshot'=>aq_snapshot($full),'state'=>'Revisada'])&&aq_review_due($full,[]),'Filtro separa fichas ya analizadas');
+rc_check(!aq_review_due($full,['version'=>2,'snapshot'=>aq_snapshot($full),'state'=>'Revisada'])&&aq_review_due($full,[]),'Filtro separa fichas ya analizadas');
 
 $badloc=aq_new_location(['name'=>'Empresa','zone'=>'Referencia libre','municipality'=>'Inventado','locality'=>'Inventado','postal_code'=>'12345']);
 rc_check(!isset($badloc['municipality'],$badloc['postal_code'])&&$badloc['zone']==='Referencia libre','Prospección no introduce ubicación estructurada no reconocida');
@@ -267,3 +267,10 @@ rc_check(($cat['Arona']['Los Cristianos']??[])===['38650']&&!isset($cat['Arona']
 rc_check(location_canonical(['municipality'=>'ARONA','locality'=>'Los Cristianos ','postal_code'=>'38650'],$cat)===['municipality'=>'Arona','locality'=>'Los Cristianos','postal_code'=>'38650'],'Normalización de ubicación reconoce selección anterior');
 rc_check(location_canonical(['municipality'=>'Arona','locality'=>'Cristianos (Los)','postal_code'=>'38650'],$cat)['locality']==='Los Cristianos','Alias con artículo al final');
 rc_check(location_canonical(['municipality'=>'Arona','locality'=>'Alcalá','postal_code'=>'38650'],$cat)['locality']==='Alcalá','No inventa correspondencia para localidad ajena');
+
+$cat=['Guía de Isora'=>['Guía de Isora'=>['38680'],'Alcalá'=>['38686']]];
+rc_check(aq_local_patch(['zone'=>'Guía de Isora'],$cat)===['municipality'=>'Guía de Isora'],'Municipio inequívoco sin inventar localidad ni CP');
+rc_check(aq_local_patch(['zone'=>'Alcalá'],$cat)===['municipality'=>'Guía de Isora','locality'=>'Alcalá','postal_code'=>'38686'],'Completa localidad y CP únicos desde catálogo');
+rc_check(aq_identity(['name'=>'Marca ficticia','zone'=>'Guía de Isora','phone'=>'922 851 256','address'=>'Calle Las Veredas 12'],['name'=>'Empresa ficticia SL','trade_name'=>'Marca ficticia','zone'=>'Guía de Isora','phone'=>'+34 922851256','address'=>'C/ Las Veredas 12 bajo']),'Identidad con marca y datos de contacto coincidentes');
+$e=['name'=>'Prueba'];$r=['version'=>2,'snapshot'=>aq_snapshot($e),'state'=>'Sin datos adicionales'];
+rc_check(aq_processed($e,$r)&&!aq_processed($e,array_replace($r,['state'=>'Error de consulta'])),'Procesadas distingue resultados terminados de errores');
