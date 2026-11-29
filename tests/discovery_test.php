@@ -1,0 +1,57 @@
+<?php
+declare(strict_types=1);
+define('FPDUAL_ENTRY',true);
+require __DIR__.'/../lib.php';
+require __DIR__.'/../imports.php';
+require __DIR__.'/../public_sources.php';
+require __DIR__.'/../corporate_sources.php';
+require __DIR__.'/../discovery.php';
+function ds_check(bool $ok,string $label):void{
+ if(!$ok)throw new RuntimeException('FAIL '.$label);
+ echo "OK $label\n";
+}
+function ds_throws(callable $fn):bool{try{$fn();return false;}catch(InvalidArgumentException|RuntimeException $e){return true;}}
+$dir=sys_get_temp_dir().'/dualfp-ds-'.bin2hex(random_bytes(8));mkdir($dir,0700);umask(0077);
+try{
+ $db=ds_store($dir);
+ $plans=ds_plan('Arona','advisory');
+ ds_check(count($plans)===18,'municipality and sector plan');
+ ds_check(ds_throws(fn()=>ds_plan('Madrid','advisory')),'out of area blocked');
+ ds_check(ds_enqueue($db,$plans)===18&&ds_enqueue($db,$plans)===0,'idempotent persistent queue');
+ $calls=0;$search=function($q)use(&$calls){$calls++;return [['url'=>'https://example.com/','title'=>'Example'],['url'=>'http://example.org/','title'=>'Unsafe']];};
+ ds_check(ds_worker_run($dir,$db,$search,fn()=>false,10)===0&&$calls===0,'disabled provider never called');
+ ds_check(ds_worker_run($dir,$db,$search,fn()=>true,0)===0&&$calls===0,'zero budget no provider call');
+ ds_check(ds_worker_run($dir,$db,$search,fn()=>true,2)===2&&$calls===2,'global daily limit');
+ $db=null;$db=ds_store($dir);
+ ds_check(ds_worker_run($dir,$db,$search,fn()=>true,2)===0,'daily limit survives reopening');
+ ds_check((int)$db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()===1,'same URL and municipality deduplicated');
+ ds_check((int)$db->query('SELECT COUNT(*) FROM sightings')->fetchColumn()===2,'retain query provenance');
+ ds_check(ds_worker_run($dir,$db,function(){throw new RuntimeException('simulated outage');},fn()=>true,10)===1,'stop batch on provider failure');
+ ds_check((int)$db->query("SELECT COUNT(*) FROM search_queue WHERE state='failed'")->fetchColumn()===1,'failed query recorded');
+ $d=['settings'=>['active'=>'2026-2027'],'companies'=>['c1'=>['name'=>'Asesoría Ejemplo SL','trade_name'=>'Asesoría Ejemplo','municipality'=>'Arona','zone'=>'Los Cristianos','website'=>''],'c2'=>['name'=>'Otra empresa','municipality'=>'Arona','website'=>'https://other.example/']]];
+ $queries=ds_missing_web_queries($d);
+ ds_check(count($queries)===4&&$queries[0]['company_id']==='c1','missing web company references');
+ $rows=ds_candidates($queries[0],[['url'=>'https://example.com/','title'=>'Example']],'brave');
+ ds_save_candidates($db,$rows,time());
+ $id=$db->query('SELECT id FROM candidates')->fetchColumn();
+ ds_check(ds_origin_companies($db,$id)===['c1'],'deduplicated candidate retains company origin');
+ ds_check(ds_research_batch($db)['queued']===1&&ds_research_batch($db)['queued']===0,'research batch idempotent');
+ $html='<a href="mailto:info@example.com">Contacto</a><a href="tel:+34922123456">Tel</a><script type="application/ld+json">{"@type":"AccountingService","legalName":"Asesoría Ejemplo SL","name":"Asesoría Ejemplo","address":{"streetAddress":"Calle Ejemplo 1","addressLocality":"Los Cristianos"}}</script>';
+ ds_check(ds_research_run($db,$dir,fn($url)=>['result'=>cs_collect($url,fn($p)=>$html,fn($p)=>true)])===1,'research queue processes fixture');
+ $r=ds_research_get($db,$id);
+ ds_check($r['state']==='processed','research persisted');
+ $p=ds_research_prefill($r);
+ ds_check(($p['emails']??'')==='info@example.com'&&($p['phone']??'')==='+34922123456','contact prefill');
+ ds_check(ds_throws(fn()=>ds_accept_web_batch($d,$db,[$id.'|c1',$id.'|c1'])),'duplicate selection rejected');
+ ds_check($d['companies']['c1']['website']==='','failed batch leaves original unchanged');
+ ds_check(ds_accept_web_batch($d,$db,[$id.'|c1'])===1,'verified website acceptance');
+ ds_check($d['companies']['c1']['website']==='https://example.com/'&&!empty($d['companies']['c1']['public_source_evidence']),'website and evidence saved');
+ ds_check(ds_throws(fn()=>ds_accept_web_batch($d,$db,[$id.'|c1'])),'existing website protected');
+ ds_check(ds_missing_web_queries($d)===[],'completed companies excluded');
+ $next=ds_config_read($dir);ds_check(!$next['enabled']&&$next['daily_limit']===0,'disabled default');
+ ds_config_save($dir,$next);ds_check(ds_config_read($dir)===$next,'private configuration roundtrip');
+ ds_check((fileperms($dir.'/discovery-config.json')&0777)===0600,'configuration permission');
+ echo "Discovery suite passed\n";
+}finally{
+ $db=null;foreach(glob($dir.'/*')?:[] as $file)if(is_file($file))unlink($file);rmdir($dir);
+}
