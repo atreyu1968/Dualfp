@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """BORME candidate discovery. Read-only; outputs JSONL for manual validation."""
-import argparse, datetime as dt, json, re, time, subprocess
+import argparse, datetime as dt, json, re, time, subprocess, sqlite3, os, tempfile
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from urllib.parse import urlparse
@@ -74,37 +74,104 @@ def read_document(ident, day):
     text, url = pdf_text(ident, day)
     return text, url, True
 
+def open_store(path):
+    db = sqlite3.connect(path, timeout=30)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA foreign_keys=ON")
+    db.executescript("""
+      CREATE TABLE IF NOT EXISTS days (
+        day TEXT PRIMARY KEY, completed_at TEXT NOT NULL, documents INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS documents (
+        reference TEXT PRIMARY KEY, day TEXT NOT NULL, source TEXT NOT NULL,
+        completed_at TEXT NOT NULL, candidates INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS candidates (
+        reference TEXT PRIMARY KEY, document TEXT NOT NULL REFERENCES documents(reference),
+        day TEXT NOT NULL, payload TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS candidate_day ON candidates(day);
+    """)
+    return db
+
+def stamp():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+def scan_day(db, day, refresh=False):
+    key = day.isoformat()
+    if not refresh and db.execute("SELECT 1 FROM days WHERE day=?", (key,)).fetchone():
+        return "cached"
+    # A missing sumario is not marked complete: it may be published later.
+    try:
+        payload = json.loads(get(BASE+"/datosabiertos/api/borme/sumario/"+day.strftime("%Y%m%d"),"application/json"))
+    except HTTPError as e:
+        if e.code != 404:
+            raise
+        return "missing"
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        raise ValueError("Unexpected BORME sumario structure")
+    documents = sorted(set(ids(payload)))
+    for ident in documents:
+        if not refresh and db.execute("SELECT 1 FROM documents WHERE reference=?", (ident,)).fetchone():
+            continue
+        time.sleep(1)
+        document, source, is_text = read_document(ident, day)
+        rows = list(extract(document, ident, key, source, is_text))
+        # A document without recognizable entry markers is not a successful parse.
+        if not re.search(r"\b\d{4,8}\s*[-–]", document):
+            raise ValueError("Unrecognized BORME document: "+ident)
+        with db:
+            db.execute("INSERT INTO documents VALUES(?,?,?,?,?) ON CONFLICT(reference) DO UPDATE SET day=excluded.day,source=excluded.source,completed_at=excluded.completed_at,candidates=excluded.candidates",
+                       (ident,key,source,stamp(),len(rows)))
+            db.execute("DELETE FROM candidates WHERE document=?", (ident,))
+            for row in rows:
+                db.execute("INSERT INTO candidates VALUES(?,?,?,?) ON CONFLICT(reference) DO UPDATE SET document=excluded.document,day=excluded.day,payload=excluded.payload",
+                           (row["referencia"],ident,key,json.dumps(row,ensure_ascii=False)))
+    with db:
+        db.execute("INSERT INTO days VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET completed_at=excluded.completed_at,documents=excluded.documents",
+                   (key,stamp(),len(documents)))
+    return "processed"
+
+def export_candidates(db, since, until, target):
+    # Atomic publication of the export; do not overwrite an existing review file.
+    if target.exists():
+        raise FileExistsError(target)
+    fd, tmp = tempfile.mkstemp(prefix=".borme-", dir=target.parent)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as out:
+            for (row,) in db.execute("SELECT payload FROM candidates WHERE day BETWEEN ? AND ? ORDER BY day,reference",
+                                      (since.isoformat(),until.isoformat())):
+                out.write(row+"\n")
+        os.link(tmp,target)
+    finally:
+        os.unlink(tmp)
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--desde", required=True, type=dt.date.fromisoformat)
     p.add_argument("--hasta", required=True, type=dt.date.fromisoformat)
     p.add_argument("--salida", required=True, type=Path)
+    p.add_argument("--base-datos", type=Path, required=True, help="Persistent SQLite database outside the public web root")
+    p.add_argument("--reprocesar", action="store_true", help="Explicitly refresh previously processed publications")
     a = p.parse_args()
     if not dt.date(2009,1,1) <= a.desde <= a.hasta <= dt.date.today():
         p.error("Intervalo no válido")
     if (a.hasta-a.desde).days > 30:
         p.error("Máximo 31 días por ejecución")
-    day = a.desde
-    seen = set()
-    with a.salida.open("x", encoding="utf-8") as out:
+    if a.salida.exists():
+        p.error("El archivo de salida ya existe; elija otro nombre")
+    db = open_store(a.base_datos)
+    try:
+        day = a.desde
         while day <= a.hasta:
-            try:
-                payload = json.loads(get(BASE+"/datosabiertos/api/borme/sumario/"+day.strftime("%Y%m%d"),"application/json"))
-            except HTTPError as e:
-                if e.code != 404:
-                    raise
-                print("Sin sumario (404):",day)
-                day += dt.timedelta(days=1)
-                time.sleep(1)
-                continue
-            for ident in sorted(set(ids(payload))):
-                time.sleep(1)
-                document, source, is_text = read_document(ident, day)
-                for row in extract(document, ident, day.isoformat(), source, is_text):
-                    if row["referencia"] not in seen:
-                        seen.add(row["referencia"])
-                        out.write(json.dumps(row,ensure_ascii=False)+"\n")
+            result = scan_day(db,day,a.reprocesar)
+            print(day,result,flush=True)
             day += dt.timedelta(days=1)
-            time.sleep(1)
+            if result != "cached":
+                time.sleep(1)
+        export_candidates(db,a.desde,a.hasta,a.salida)
+    finally:
+        db.close()
+
 if __name__ == "__main__":
     main()
