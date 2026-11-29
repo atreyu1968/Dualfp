@@ -18,14 +18,14 @@ function cs_target(string $url):array{
  if(($u['scheme']??'')!=='https'||isset($u['user'])||isset($u['pass'])||isset($u['fragment'])||($u['port']??443)!==443||!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/D',$host))throw new InvalidArgumentException('Se requiere una web HTTPS pública con dominio DNS y puerto 443.');
  return [$host,$url];
 }
-function cs_fetch(string $url):string{
+function cs_fetch(string $url,bool $robots=false):string{
  [$host,$url]=cs_target($url);$ips=gethostbynamel($host);
  if(!$ips)throw new RuntimeException('No se pudo resolver el dominio.');
  foreach($ips as $ip)if(!cs_public_ip($ip))throw new RuntimeException('Destino de red no autorizado.');
  $ch=curl_init($url);$body='';
  try{
- curl_setopt_array($ch,[CURLOPT_RESOLVE=>[$host.':443:'.$ips[0]],CURLOPT_IPRESOLVE=>CURL_IPRESOLVE_V4,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_USERAGENT=>'DualFP corporate contact review',CURLOPT_HTTPHEADER=>['Accept: text/html'],CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>524288)return 0;$body.=$chunk;return strlen($chunk);}]);
- if(curl_exec($ch)===false||curl_getinfo($ch,CURLINFO_RESPONSE_CODE)!==200||!str_starts_with(strtolower((string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE)),'text/html'))throw new RuntimeException('No se pudo consultar una página HTML válida.');
+ curl_setopt_array($ch,[CURLOPT_RESOLVE=>[$host.':443:'.$ips[0]],CURLOPT_IPRESOLVE=>CURL_IPRESOLVE_V4,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_USERAGENT=>'DualFP/1.0',CURLOPT_HTTPHEADER=>[$robots?'Accept: text/plain':'Accept: text/html'],CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>524288)return 0;$body.=$chunk;return strlen($chunk);}]);
+ if(curl_exec($ch)===false||curl_getinfo($ch,CURLINFO_RESPONSE_CODE)!==200||!str_starts_with(strtolower((string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE)),$robots?'text/plain':'text/html'))throw new RuntimeException('No se pudo consultar una página HTML válida.');
  return $body;
  }finally{curl_close($ch);}
 }
@@ -168,4 +168,52 @@ function cs_collect_cached(string $dir,string $url,callable $fetch,callable $all
   if($result['pages']&&!$result['errors'])cs_cache_write($dir,$url,$result,$at);
   return ['cached'=>false,'at'=>$at,'result'=>$result];
  }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
+
+/** Conservative robots subset: deny ambiguous or unsupported relevant rules. */
+function cs_robots_allowed(string $body,string $url):bool{
+ if(strlen($body)>524288||!preg_match('//u',$body))return false;
+ $body=preg_replace('/^\xEF\xBB\xBF/','',$body);
+ $groups=[];$agents=[];$rules=[];$directives=false;
+ foreach(preg_split('/\r\n|\n|\r/',$body) as $line){
+  $line=trim(explode('#',$line,2)[0]);if($line==='')continue;
+  if(!str_contains($line,':'))return false;
+  [$key,$value]=array_map('trim',explode(':',$line,2));$key=strtolower($key);
+  if($key==='user-agent'){
+   if($directives){$groups[]=[$agents,$rules];$agents=[];$rules=[];$directives=false;}
+   $agents[]=strtolower($value);
+  }elseif($agents){
+   $directives=true;
+   if(in_array($key,['allow','disallow','crawl-delay','request-rate'],true))$rules[]=[$key,$value];
+  }
+ }
+ if($agents)$groups[]=[$agents,$rules];
+ $selected=[];$specific=false;
+ foreach($groups as [$a,$r]){
+  if(in_array('dualfp',$a,true)){if(!$specific){$selected=[];$specific=true;}$selected=array_merge($selected,$r);}
+  elseif(!$specific&&in_array('*',$a,true))$selected=array_merge($selected,$r);
+ }
+ $path=parse_url($url,PHP_URL_PATH)?:'/';$query=parse_url($url,PHP_URL_QUERY);if($query!==null)$path.='?'.$query;
+ // Percent encodings can be ambiguous; skip these URLs rather than risk bypassing a rule.
+ if(str_contains($path,'%'))return false;
+ $best=-1;$permit=true;
+ foreach($selected as [$key,$value]){
+  if($key==='crawl-delay'||$key==='request-rate')return false;
+  if($value==='')continue;
+  if(!str_starts_with($value,'/')||str_contains($value,'%'))return false;
+  $end=str_ends_with($value,'$');$pattern=$end?substr($value,0,-1):$value;
+  $rx='~^'.str_replace('\*','.*',preg_quote($pattern,'~')).($end?'$':'').'~D';
+  if(!preg_match($rx,$path))continue;
+  $length=strlen(str_replace('*','',$pattern));
+  if($length>$best||($length===$best&&$key==='allow')){$best=$length;$permit=$key==='allow';}
+ }
+ return $permit;
+}
+function cs_policy(string $website,callable $fetchRobots):callable{
+ [$host]=cs_target($website);$robots='https://'.$host.'/robots.txt';
+ // Missing, redirected, or unreachable robots files fail closed in this initial version.
+ try{$body=$fetchRobots($robots);if(!is_string($body)||strlen($body)>524288)$body=null;}catch(Throwable $e){$body=null;}
+ return static function(string $url)use($host,$body):bool{
+  try{[$target]=cs_target($url);return $target===$host&&$body!==null&&cs_robots_allowed($body,$url);}catch(Throwable $e){return false;}
+ };
 }
