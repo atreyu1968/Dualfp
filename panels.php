@@ -801,7 +801,7 @@ function bp_state(array $d,string $cid,string $mid,string $gid,array $r):string{
 }
 function bp_group_needs(array $d,string $cid,array $groups):array{
  $out=[];foreach($groups as $gid=>$name)$out[$gid]=['students'=>0,'assigned'=>0,'free'=>0,'need'=>0];
- foreach($d['students'][$cid]??[] as $st){$gid=$st['group']??'';if(!isset($out[$gid]))continue;$out[$gid]['students']++;if(!empty($st['company']))$out[$gid]['assigned']++;}
+ foreach($d['students'][$cid]??[] as $st){$gid=$st['group']??'';if(!isset($out[$gid])||ga_withdrawn($st))continue;$out[$gid]['students']++;if(!empty($st['company']))$out[$gid]['assigned']++;}
  foreach(active_company_links($d,$cid) as $lid=>$l){$gid=$l['group']??'';if(isset($out[$gid]))$out[$gid]['free']+=max(0,(int)($l['confirmed']??0)-count_assigned($d,$cid,(string)$lid));}
  foreach($out as &$r)$r['need']=max(0,$r['students']-$r['assigned']-$r['free']);unset($r);return $out;
 }
