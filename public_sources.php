@@ -49,6 +49,23 @@ function ps_worker_action(array &$d,string $dir):string{
  }else fail('Operación no válida');
  audit($d,'Investigación BORME: '.$mode,$d['settings']['active']);flash($mode==='enable'?'Investigación autorizada para la próxima ejecución programada.':'Investigación suspendida; la ejecución actual terminará la fecha en curso.');return '?v=public_sources';
 }
+function ps_history_action(array &$d,string $dir):string{
+ require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme la investigación histórica.');
+ $from=field('from');$until=field('until');
+ foreach([$from,$until] as $date){$parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);if(!$parsed||$parsed->format('Y-m-d')!==$date)fail('Fecha no válida.');}
+ if($from<'2009-01-01'||$until>date('Y-m-d')||$from>$until)fail('Intervalo no válido.');
+ $job=['id'=>uid(),'from'=>$from,'until'=>$until,'created'=>date(DATE_ATOM)];
+ $tmp=tempnam($dir,'.borme-history-');if(!$tmp)fail('No se pudo preparar la investigación',503);
+ if(file_put_contents($tmp,json_encode($job,JSON_THROW_ON_ERROR),LOCK_EX)===false||!rename($tmp,$dir.'/borme-history.json')){@unlink($tmp);fail('No se pudo guardar la investigación',503);}
+ audit($d,'Investigación histórica BORME: '.$from.' / '.$until,$d['settings']['active']);flash('Intervalo guardado. Se procesará por bloques cuando la investigación esté autorizada.');return '?v=public_sources';
+}
+function ps_history_ui(array $d,string $dir):void{
+ $job=[];$progress=[];foreach(['borme-history.json'=>'job','borme-history-progress.json'=>'progress'] as $name=>$key){$path=$dir.'/'.$name;if(is_file($path)&&filesize($path)<16384){$value=json_decode((string)file_get_contents($path),true);if(is_array($value))$key=$value;}}
+ echo '<section class="card"><h2>Investigación histórica</h2><p>Procesamiento de hasta 20 fechas por ejecución, después de la consulta reciente. Requiere autorización activa.</p>';
+ if($job){echo '<p>Intervalo solicitado: '.h($job['from']??'').' a '.h($job['until']??'').'</p>';if(($progress['id']??null)===($job['id']??null)){echo '<p>'.(!empty($progress['complete'])?'Recorrido finalizado':'Siguiente fecha: '.h($progress['next']??'')).' · Procesadas: '.h((int)($progress['processed']??0)).' · Ya conocidas: '.h((int)($progress['cached']??0)).' · No disponibles: '.h((int)($progress['missing']??0)).'</p>';}else echo '<p>Pendiente de comenzar.</p>';}
+ if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_history');input('from','Desde',$job['from']??'2009-01-01','date',true);input('until','Hasta',$job['until']??date('Y-m-d'),'date',true);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo sustituir el intervalo solicitado, conservando las publicaciones ya descargadas.</label>';end_form('Programar intervalo histórico');}
+ echo '</section>';
+}
 function ps_worker_ui(array $d,string $dir):void{
  $enabled=is_file($dir.'/borme-enabled');$file=$dir.'/borme-status.json';$status=[];
  if(is_file($file)&&filesize($file)<16384){$value=json_decode((string)file_get_contents($file),true);if(is_array($value))$status=$value;}
@@ -60,7 +77,7 @@ function ps_worker_ui(array $d,string $dir):void{
 }
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
- ps_worker_ui($d,$dir);
+ ps_worker_ui($d,$dir);ps_history_ui($d,$dir);
  try{$db=ps_store($dir);if(!$db){echo '<p>Repositorio pendiente de preparación. Se necesita el archivo privado borme.sqlite y la extensión PDO SQLite.</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
  $page=max(1,min(100000,(int)($_GET['page']??1)));$states=['pending'=>'Pendientes','reviewed'=>'Revisadas','discarded'=>'Descartadas','imported'=>'Incorporadas','all'=>'Todas'];
