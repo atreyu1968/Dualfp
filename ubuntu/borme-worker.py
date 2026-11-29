@@ -20,6 +20,38 @@ def status(path, state):
         if os.path.exists(tmp):
             os.unlink(tmp)
 
+def historical(db, root, state, today):
+    request=root/"borme-history.json"
+    progress=root/"borme-history-progress.json"
+    if not request.is_file():
+        return
+    config=json.loads(request.read_text(encoding="utf-8"))
+    job=config["id"]
+    first=dt.date.fromisoformat(config["from"])
+    last=dt.date.fromisoformat(config["until"])
+    if not dt.date(2009,1,1)<=first<=last<=today:
+        raise ValueError("Invalid history range")
+    saved=json.loads(progress.read_text(encoding="utf-8")) if progress.is_file() else {}
+    if saved.get("id")!=job:
+        saved={"id":job,"next":first.isoformat(),"processed":0,"cached":0,"missing":0}
+    day=dt.date.fromisoformat(saved["next"])
+    if not first<=day<=last+dt.timedelta(days=1):
+        raise ValueError("Invalid history checkpoint")
+    for _ in range(20):
+        if day>last or not (root/"borme-enabled").is_file():
+            break
+        # A replacement request is picked up on the next run.
+        if not request.is_file() or json.loads(request.read_text(encoding="utf-8")).get("id")!=job:
+            break
+        state["history_day"]=day.isoformat()
+        result=b.scan_day(db,day)
+        saved[result]+=1
+        day+=dt.timedelta(days=1)
+        saved["next"]=day.isoformat()
+        saved["complete"]=day>last
+        saved["updated"]=b.stamp()
+        status(progress,saved)
+
 def main():
     os.umask(0o077)
     root=Path(sys.argv[1] if len(sys.argv)>1 else "/var/lib/fpdual").resolve(strict=True)
@@ -47,7 +79,8 @@ def main():
                 state[result]+=1
                 status(target,state)
             else:
-                state["state"]="completed"
+                historical(db,root,state,today)
+                state["state"]="completed" if (root/"borme-enabled").is_file() else "paused"
             return 0
         except Exception as exc:
             state["state"]="error"
