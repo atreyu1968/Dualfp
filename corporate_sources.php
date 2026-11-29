@@ -5,13 +5,8 @@ if(!defined('FPDUAL_ENTRY')){http_response_code(404);exit;}
 function cs_public_ip(string $ip):bool{
  if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))return false;
  $n=unpack('N',inet_pton($ip))[1];
- foreach([[0,8],[10,8],[100,10],[127,8],[169,16],[172,12],[192,24],[192,16],[198,15],[224,3]] as [$prefix,$bits]){
-  // Prefix ranges with non-zero lower octets are handled below.
-  if(in_array($prefix,[100,169,172,192,198],true))continue;
-  if(($n>>(32-$bits))===$prefix>>(max(0,8-$bits)))return false;
- }
  if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))return false;
- foreach(['100.64.0.0/10','169.254.0.0/16','192.0.0.0/24','192.0.2.0/24','192.88.99.0/24','198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3'] as $range){
+ foreach(['0.0.0.0/8','10.0.0.0/8','127.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','169.254.0.0/16','192.0.0.0/24','192.0.2.0/24','192.88.99.0/24','198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3'] as $range){
   [$base,$bits]=explode('/',$range);$b=unpack('N',inet_pton($base))[1];$shift=32-(int)$bits;
   if(($n>>$shift)===($b>>$shift))return false;
  }
