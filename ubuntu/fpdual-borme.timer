@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily DualFP BORME prospecting
+
+[Timer]
+OnCalendar=*-*-* 09:30:00 Atlantic/Canary
+Persistent=true
+RandomizedDelaySec=300
+Unit=fpdual-borme.service
+
+[Install]
+WantedBy=timers.target
