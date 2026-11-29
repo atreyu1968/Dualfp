@@ -369,7 +369,7 @@ function ds_admin_ui(array $d,string $dir):void{
   echo '<h3>Estado de la cola</h3>';
   $counts=$db->query('SELECT state, COUNT(*) AS n FROM search_queue GROUP BY state')->fetchAll(PDO::FETCH_ASSOC);
   foreach($counts as $row)echo '<p>'.h($row['state']).': '.h($row['n']).'</p>';
-  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_batch_web_ui($d,$db);ds_research_batch_ui($d,$db);ds_candidate_ui($d,$dir,$db);
+  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_missing_web_ui($d,$db);ds_batch_web_ui($d,$db);ds_research_batch_ui($d,$db);ds_create_batch_ui($d,$db);ds_candidate_ui($d,$dir,$db);
  }catch(Throwable $e){echo '<p>Repositorio no disponible. Compruebe PDO SQLite.</p>';}
  echo '</section>';
 }
@@ -813,4 +813,38 @@ function ds_create_batch(array &$d,PDO $db,array $ids,array $reviews):array{
   $created[]=ds_create_from_review($working,$r,$profile);
  }
  $d['companies']=$working['companies'];return $created;
+}
+
+function ds_create_batch_ui(array $d,PDO $db):void{
+ if(!empty($d['courses'][$d['settings']['active']]['closed']))return;
+ ds_research_schema($db);
+ $page=max(1,min(100000,(int)($_GET['create_batch_page']??1)));
+ $linked=[];foreach($d['companies'] as $p)foreach($p['public_source_evidence']??[] as $e)if(($e['type']??'')==='discovery'&&is_string($e['reference']??null))$linked[$e['reference']]=true;
+ $q=$db->query("SELECT c.id FROM candidates c JOIN candidate_research r ON r.candidate_id=c.id WHERE c.state='pending' AND r.state IN ('processed','partial') ORDER BY c.last_seen DESC,c.id");
+ $eligible=[];
+ while($id=$q->fetchColumn()){if(isset($linked[$id])||ds_origin_companies($db,$id))continue;$eligible[]=$id;}
+ echo '<section class="card"><h3>Alta masiva de empresas investigadas</h3><p>'.h(count($eligible)).' candidatos investigados sin vincular. Compruebe los datos, corrija los campos y marque individualmente las identidades verificadas. No se asignarán plazas FEOE.</p>';
+ if(!$eligible){echo '</section>';return;}
+ form_start('ds_admin',['mode'=>'create_batch']);
+ echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';
+ foreach(array_slice($eligible,($page-1)*25,25) as $id){
+  $r=ds_candidate_get($db,$id);$research=ds_research_get($db,$id);if(!$r||!$research)continue;
+  $p=ds_research_prefill($research);$matches=ds_identity_matches($r,$p,$d['companies']);
+  echo '<fieldset><legend>'.h($r['title']).'</legend><p>Ámbito de búsqueda: '.h($r['municipality']).' · Investigación: '.h($research['state']).'</p><p><a href="'.h($r['url']).'" target="_blank" rel="noopener noreferrer">'.h($r['url']).'</a></p>';
+  foreach($matches as $m)echo '<p>Posible duplicado: '.h($m['name']).'. Revise antes de incorporar.</p>';
+  echo '<details><summary>Consultar evidencias</summary><pre>'.h(json_encode($research['result'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'</pre></details>';
+  foreach(['name'=>'Razón social','trade_name'=>'Nombre comercial','nif'=>'NIF','zone'=>'Localidad','address'=>'Dirección','website'=>'Web oficial','emails'=>'Correo profesional','phone'=>'Teléfono','sector'=>'Actividad'] as $key=>$label){
+   // Do not set required on unselected rows: validation is performed for selected rows on the server.
+   input('review['.$id.']['.$key.']',$label,$p[$key]??'');
+  }
+  $towns=array_keys(ds_municipalities());
+  select_field('review['.$id.'][municipality]','Municipio comprobado',[''=>'Seleccione']+array_combine($towns,$towns),'');
+  select_field('review['.$id.'][kind]','Tipo',['Empresa'=>'Empresa','Organismo'=>'Organismo','Asociación'=>'Asociación'],'Empresa');
+  echo '<label class="check"><input type="checkbox" name="review['.h($id).'][checked]" value="yes"> He verificado identidad, municipio, actividad y contacto.</label>';
+  echo '<label class="check"><input type="checkbox" name="discovery_create_ids[]" value="'.h($id).'"> Seleccionar para incorporar</label></fieldset>';
+ }
+ echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el alta conjunta de las empresas seleccionadas.</label>';end_form('Incorporar empresas seleccionadas');
+ $base='?v=public_sources&amp;create_batch_page=';
+ if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($eligible)>$page*25)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+ echo '</section>';
 }
