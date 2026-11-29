@@ -87,7 +87,7 @@ if [[ -n "$EXPECTED_REV" && "$REV" != "$EXPECTED_REV" ]]; then
   exit 1
 fi
 source ubuntu/backup-lib.sh
-FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php discovery.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
+FILES=(index.php lib.php auth.php inbox.php prospecting.php mail_composer.php campaigns.php imports.php public_sources.php corporate_sources.php discovery.php panels.php portal.php teacher.php app.js style.css favicon.svg logo-dualfp.png logo-dualfp-cuadrado.png favicon-dualfp.png landing-hero-311.jpg landing-formacion-311.jpg landing-empleo-311.jpg landing-ayudas-311.jpg seed.json .htaccess)
 for f in "${FILES[@]}" ubuntu/worker.php ubuntu/fpdual-worker.service ubuntu/fpdual-worker.timer ubuntu/fpdual-borme.service ubuntu/fpdual-borme.timer ubuntu/borme-worker.py tools/borme_candidates.py ubuntu/corporate-worker.php ubuntu/fpdual-corporate.service ubuntu/fpdual-corporate.timer ubuntu/discovery-worker.php ubuntu/fpdual-discovery.service ubuntu/fpdual-discovery.timer; do
   [[ -s "$f" && ! -L "$f" ]] || { echo "Archivo ausente o no valido: $f" >&2; exit 1; }
 done
