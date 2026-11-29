@@ -37,3 +37,29 @@ echo 'OK rollback de codigo elimina nuevos archivos gestionados y conserva datos
 printf 'corrupt' > "$tmp/bad"
 if fpdual_backup_verify "$root" "$tmp/bad" 2>/dev/null; then exit 1; fi
 echo 'OK copia corrupta rechazada'
+
+# First installation: remove only new BORME code and units.
+for p in usr/local/lib/fpdual/borme-worker.py usr/local/lib/fpdual/borme_candidates.py etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer; do
+  printf 'new BORME component\n' > "$root/$p"
+done
+printf 'private BORME data\n' > "$root/var/lib/fpdual/borme.sqlite"
+fpdual_restore_code "$root" "$archive" usr/local/lib/fpdual/borme-worker.py usr/local/lib/fpdual/borme_candidates.py etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer
+for p in usr/local/lib/fpdual/borme-worker.py usr/local/lib/fpdual/borme_candidates.py etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer; do
+  [[ ! -e "$root/$p" ]]
+done
+[[ $(cat "$root/var/lib/fpdual/borme.sqlite") == 'private BORME data' ]]
+echo 'OK primera instalacion BORME fallida elimina componentes nuevos y conserva datos'
+# Existing installation: restore both original units and Python code.
+for p in usr/local/lib/fpdual/borme-worker.py usr/local/lib/fpdual/borme_candidates.py etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer; do
+  printf 'old BORME component\n' > "$root/$p"
+done
+archive2=$(mktemp "$tmp/borme-XXXXXXXX.tar.gz")
+fpdual_backup_create "$root" "$archive2" etc/fpdual var/lib/fpdual var/www/fpdual usr/local/lib/fpdual etc/systemd/system/fpdual-worker.service etc/systemd/system/fpdual-worker.timer etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer
+for p in usr/local/lib/fpdual/borme-worker.py usr/local/lib/fpdual/borme_candidates.py etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer; do
+  printf 'changed BORME component\n' > "$root/$p"
+done
+fpdual_restore_code "$root" "$archive2"
+for p in usr/local/lib/fpdual/borme-worker.py usr/local/lib/fpdual/borme_candidates.py etc/systemd/system/fpdual-borme.service etc/systemd/system/fpdual-borme.timer; do
+  [[ $(cat "$root/$p") == 'old BORME component' ]]
+done
+echo 'OK restauracion de servicios y codigo BORME previamente instalados'
