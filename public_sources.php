@@ -191,8 +191,7 @@ function ps_link_evidence(array &$company,string $type,string $reference,array $
  if(isset($company['public_source_evidence'][$key]))return;
  $company['public_source_evidence'][$key]=['type'=>$type,'reference'=>$reference,'linked_at'=>date(DATE_ATOM)]+$evidence;
 }
-function ps_company_evidence_ui(array $d,string $mid):void{
- if(($_SESSION['role']??'')!=='admin'||!isset($d['companies'][$mid]))return;
+function ps_company_evidence_rows(array $d,string $mid):array{
  $p=$d['companies'][$mid];$rows=$p['public_source_evidence']??[];
  // Include legacy source imports that predate the unified evidence store.
  if(!empty($p['borme_reference'])){
@@ -203,14 +202,45 @@ function ps_company_evidence_ui(array $d,string $mid):void{
   $id=$p['professional_candidate'];$r=$d['professional_candidates'][$id]??[];$key=hash('sha256','professional|'.$id);
   $rows[$key]??=['type'=>'professional','reference'=>$id,'name'=>$r['profile']['name']??$p['name'],'municipality'=>$r['profile']['municipality']??'','url'=>$r['source_url']??'','website'=>$r['profile']['website']??''];
  }
+ return $rows;
+}
+function ps_evidence_options(array $p,array $r):array{
+ $out=[];
+ if(($r['type']??'')==='professional'&&trim((string)($p['website']??''))===''&&is_string($r['website']??null)&&$r['website']!==''&&company_web_valid($r['website']))$out['website']=$r['website'];
+ if(($r['type']??'')==='borme'&&trim((string)($p['registered_address']??''))===''&&is_string($r['registered_address']??null)&&trim($r['registered_address'])!==''&&strlen($r['registered_address'])<=1000)$out['registered_address']=$r['registered_address'];
+ return $out;
+}
+function ps_evidence_accept(array &$d,string $dir):string{
+ require_admin();$cid=$d['settings']['active'];editable($d,$cid);
+ if(field('confirm')!=='yes')fail('Confirme los datos seleccionados.');
+ $mid=field('company');$key=field('evidence');if(!isset($d['companies'][$mid])||!company_active($d,$mid))fail('Empresa no válida.',404);
+ $rows=ps_company_evidence_rows($d,$mid);$r=$rows[$key]??null;if(!$r)fail('Evidencia no disponible.',404);
+ $p=&$d['companies'][$mid];$allowed=ps_evidence_options($p,$r);
+ $fields=$_POST['evidence_fields']??[];if(!is_array($fields)||count($fields)<1||count($fields)>2)fail('Seleccione datos disponibles.');
+ foreach($fields as $k)if(!is_string($k)||!isset($allowed[$k]))fail('El dato ya no está disponible o el campo ha dejado de estar vacío.',409);
+ foreach(array_unique($fields) as $k){
+  $p[$k]=$allowed[$k];$p['public_source_field_history'][]=['field'=>$k,'value'=>$allowed[$k],'evidence'=>$key,'reference'=>$r['reference']??'','url'=>$r['url']??'','accepted_at'=>date(DATE_ATOM)];
+  audit($d,'Aceptación de evidencia: '.$k,$cid,$mid);
+ }
+ flash('Datos seleccionados incorporados sin sobrescribir campos existentes.');return '?'.http_build_query(['v'=>'directory','mode'=>'master','c'=>$cid,'e'=>$mid]);
+}
+function ps_company_evidence_ui(array $d,string $mid):void{
+ if(($_SESSION['role']??'')!=='admin'||!isset($d['companies'][$mid]))return;
+ $p=$d['companies'][$mid];$rows=ps_company_evidence_rows($d,$mid);
  echo '<section class="card"><h2>Fuentes y evidencias</h2><p>Expediente interno de prospección. Las evidencias no acreditan por sí solas actividad vigente ni centro de trabajo.</p>';
  if(!$rows){echo '<p>No hay evidencias vinculadas.</p></section>';return;}
- foreach(array_reverse($rows,true) as $r){
+ foreach(array_reverse($rows,true) as $key=>$r){
   echo '<details><summary>'.h(($r['type']??'')==='borme'?'BORME':'Fuente profesional').' · '.h($r['name']??'').'</summary>';
   foreach(['reference'=>'Referencia','municipality'=>'Municipio publicado','registered_address'=>'Domicilio social publicado (no centro de trabajo)','linked_at'=>'Fecha de vinculación'] as $k=>$label)if(!empty($r[$k]))echo '<p><strong>'.h($label).':</strong> '.h($r[$k]).'</p>';
   foreach(['url'=>'Consultar fuente original','website'=>'Consultar web aportada'] as $k=>$label)if(!empty($r[$k])&&location_safe_url($r[$k]))echo '<p><a href="'.h($r[$k]).'" target="_blank" rel="noopener noreferrer">'.h($label).'</a></p>';
+  $options=ps_evidence_options($p,$r);
+  if($options&&company_active($d,$mid)&&empty($d['courses'][$d['settings']['active']]['closed'])){
+   form_start('ps_evidence_accept',['company'=>$mid,'evidence'=>$key]);foreach($options as $k=>$value)echo '<label class="check"><input type="checkbox" name="evidence_fields[]" value="'.h($k).'"> '.h($k==='website'?'Web corporativa':'Domicilio social (no centro de trabajo)').': '.h($value).'</label>';
+   echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado los datos seleccionados.</label>';end_form('Aceptar datos seleccionados');
+  }
   echo '</details>';
  }
+ if(!empty($p['public_source_field_history'])){echo '<details><summary>Historial de datos aceptados</summary>';foreach(array_reverse($p['public_source_field_history']) as $entry)echo '<p>'.h($entry['accepted_at'].' · '.$entry['field'].' · '.$entry['value'].' · '.$entry['reference']).'</p>';echo '</details>';}
  echo '</section>';
 }
 function ps_link_action(array &$d,string $dir):string{
