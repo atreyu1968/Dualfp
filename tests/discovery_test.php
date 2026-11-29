@@ -74,6 +74,17 @@ try{
  $d['courses']['2026-2027']['closed']=true;
  ob_start();ds_admin_ui($d,$dir);$markup=ob_get_clean();
  ds_check(!str_contains($markup,'name="api_token"')&&!str_contains($markup,'discovery_company_ids[]'),'closed course read only');
+ ds_check(array_sum(ds_quality_weights())===100,'quality weights total 100');
+ $profile=['name'=>'Empresa ejemplo','nif'=>'B12345678','sector'=>'Asesoría','municipality'=>'Arona','locality'=>'Los Cristianos','address'=>'Calle Ejemplo 1','phone'=>'+34 922 123 456','emails'=>'info@example.com','website'=>'https://example.com/','sites'=>[['name'=>'Oficina','detail'=>'Calle Ejemplo 1']]];
+ ds_check(ds_quality($profile)['score']===100,'complete profile scores 100');
+ ds_check(ds_quality($profile)['evidence']===0,'presence does not imply evidence');
+ $profile['public_source_field_history']=[['field'=>'website','value'=>'https://example.com/','url'=>'https://example.com/contact','accepted_at'=>'2026-11-29T10:00:00Z'],['field'=>'website','value'=>'https://example.com/','url'=>'https://example.com/','accepted_at'=>'2026-11-29T11:00:00Z']];
+ ds_check(ds_quality($profile)['evidence']===10,'duplicate evidence counted once');
+ $profile['website']='https://different.example.com/';
+ ds_check(ds_quality($profile)['evidence']===0,'changed value invalidates previous evidence');
+ $profile['emails']='invalid';$profile['phone']='000';$profile['locality']='';$profile['zone']='Los Cristianos';
+ ds_check(ds_quality($profile)['score']===65&&ds_quality($profile)['priority']==='high','invalid contacts and missing actual locality');
+ ds_check(ds_quality([])['score']===0&&ds_quality([])['priority']==='critical','empty profile critical');
  echo "Discovery suite passed\n";
 }finally{
  $db=null;foreach(glob($dir.'/*')?:[] as $file)if(is_file($file))unlink($file);rmdir($dir);
