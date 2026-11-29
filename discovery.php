@@ -307,7 +307,70 @@ function ds_admin_ui(array $d,string $dir):void{
   echo '<h3>Estado de la cola</h3>';
   $counts=$db->query('SELECT state, COUNT(*) AS n FROM search_queue GROUP BY state')->fetchAll(PDO::FETCH_ASSOC);
   foreach($counts as $row)echo '<p>'.h($row['state']).': '.h($row['n']).'</p>';
-  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';
+  echo '<p>Candidatos almacenados: '.h($db->query('SELECT COUNT(*) FROM candidates')->fetchColumn()).'</p>';ds_candidate_ui($d,$dir,$db);
  }catch(Throwable $e){echo '<p>Repositorio no disponible. Compruebe PDO SQLite.</p>';}
  echo '</section>';
+}
+
+function ds_candidate_get(PDO $db,string $id):?array{
+ if(!preg_match('/^[a-f0-9]{64}$/D',$id))return null;
+ $q=$db->prepare('SELECT * FROM candidates WHERE id=?');$q->execute([$id]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$r)return null;
+ $p=json_decode($r['payload'],true,32,JSON_THROW_ON_ERROR);
+ return is_array($p)?array_merge($p,['id'=>$r['id'],'state'=>$r['state'],'last_seen'=>(int)$r['last_seen']]):null;
+}
+function ds_candidate_action(array &$d,string $dir):string{
+ require_admin();$cid=$d['settings']['active'];editable($d,$cid);
+ if(field('confirm')!=='yes')fail('Confirme la revisión.');
+ $db=ds_store($dir);$id=field('candidate');$r=ds_candidate_get($db,$id);
+ if(!$r)fail('Candidato no disponible.',404);
+ $mode=field('decision');
+ if($mode==='discard'||$mode==='reopen'){
+  $next=$mode==='discard'?'discarded':'pending';
+  $q=$db->prepare("UPDATE candidates SET state=? WHERE id=? AND state IN ('pending','discarded')");$q->execute([$next,$id]);
+ }elseif($mode==='link'){
+  if($r['state']!=='pending')fail('Candidato no pendiente.',409);
+  $mid=field('company');if(!isset($d['companies'][$mid])||!company_active($d,$mid))fail('Empresa no válida.',404);
+  $p=&$d['companies'][$mid];
+  // The result URL is not assumed to be the official site. Administrator must provide a verified website.
+  $web=field('verified_website',500);
+  try{[$host]=cs_target($web);}catch(InvalidArgumentException $e){fail('Web HTTPS no válida.');}
+  if(preg_replace('/^www\./','',$host)!==preg_replace('/^www\./','',$r['host']))fail('La web debe corresponder al dominio de la evidencia.');
+  if(!company_web_valid($web))fail('Web no válida.');
+  $existing=trim($p['website']??'');
+  if($existing!==''&&$existing!==$web)fail('La ficha ya dispone de otra web; no se sobrescribirá.',409);
+  ps_link_evidence($p,'discovery',$id,['name'=>$p['name'],'url'=>$r['url'],'website'=>$web,'provider'=>$r['provider'],'investigated_at'=>date(DATE_ATOM,$r['last_seen'])]);
+  if($existing===''){
+   $p['website']=$web;$p['public_source_field_history'][]=['field'=>'website','value'=>$web,'reference'=>$id,'url'=>$r['url'],'accepted_at'=>date(DATE_ATOM)];
+  }
+  // The main JSON is saved by the controller; do not mark the SQLite record as linked before that save.
+  audit($d,'Vinculación de web desde prospección activa',$cid,$mid);
+ }else fail('Decisión no válida.');
+ flash('Revisión guardada.');return '?v=public_sources';
+}
+function ds_candidate_ui(array $d,string $dir,PDO $db):void{
+ $filter=$_GET['discovery_state']??'pending';if(!is_string($filter)||!in_array($filter,['pending','discarded','all'],true))$filter='pending';
+ $page=max(1,min(100000,(int)($_GET['discovery_page']??1)));$edit=empty($d['courses'][$d['settings']['active']]['closed']);
+ $linked=[];foreach($d['companies'] as $mid=>$p)foreach($p['public_source_evidence']??[] as $e)if(($e['type']??'')==='discovery')$linked[$e['reference']][]=$mid;
+ echo '<h3>Candidatos localizados</h3><p>El municipio es el ámbito de búsqueda, no una ubicación acreditada. Compruebe la identidad y la web oficial antes de vincular.</p>';
+ foreach(['pending'=>'Pendientes','discarded'=>'Descartados','all'=>'Todos'] as $k=>$label)echo '<a href="?v=public_sources&amp;discovery_state='.h($k).'">'.h($label).'</a> · ';
+ $q=$db->prepare('SELECT id FROM candidates'.($filter==='all'?'':' WHERE state=:state').' ORDER BY last_seen DESC,id LIMIT 26 OFFSET :offset');
+ if($filter!=='all')$q->bindValue(':state',$filter);$q->bindValue(':offset',($page-1)*25,PDO::PARAM_INT);$q->execute();$ids=$q->fetchAll(PDO::FETCH_COLUMN);
+ foreach(array_slice($ids,0,25) as $id){
+  $r=ds_candidate_get($db,$id);if(!$r)continue;
+  $matches=ds_domain_matches($r,$d['companies']);
+  echo '<details><summary>'.h($r['title']).' · '.h($r['municipality']).($linked[$id]??[]?' · Vinculado':'').'</summary><p>'.h($r['snippet']).'</p><p><a href="'.h($r['url']).'" target="_blank" rel="noopener noreferrer">'.h($r['url']).'</a></p>';
+  foreach($matches as $m)echo '<p>Coincidencia por dominio: '.h($m['name']).($m['inactive']?' (inactiva)':'').'</p>';
+  foreach($linked[$id]??[] as $mid)echo '<p>Evidencia vinculada a '.h($d['companies'][$mid]['name']??$mid).'</p>';
+  if($edit){
+   form_start('ds_candidate',['candidate'=>$id,'decision'=>$r['state']==='discarded'?'reopen':'discard']);echo '<label><input type="checkbox" name="confirm" value="yes" required> Confirmar</label>';end_form($r['state']==='discarded'?'Recuperar candidato':'Descartar candidato');
+   if($r['state']==='pending'){
+    $opts=[];foreach($d['companies'] as $mid=>$p)if(company_active($d,(string)$mid)&&trim($p['website']??'')==='')$opts[$mid]=$p['name'];
+    if($opts){form_start('ds_candidate',['candidate'=>$id,'decision'=>'link']);select_field('company','Empresa existente sin web',$opts);input('verified_website','Web oficial verificada','','url',true);echo '<label><input type="checkbox" name="confirm" value="yes" required> He comprobado que es la web oficial de esta empresa.</label>';end_form('Vincular web');}
+   }
+  }
+  echo '</details>';
+ }
+ $base='?v=public_sources&amp;discovery_state='.h($filter).'&amp;discovery_page=';
+ if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if(count($ids)>25)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
 }
