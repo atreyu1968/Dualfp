@@ -342,8 +342,8 @@ function cs_admin_ui(array $d,string $dir):void{
   if($edit){form_start('cs_review_results',['job'=>$job['id']]);echo '<button type="button" class="secondary" data-ps-select="all">Marcar página</button> <button type="button" class="secondary" data-ps-select="none">Desmarcar</button>';}
   echo '<div class="scroll"><table><thead><tr><th>Selección</th><th>Empresa</th><th>Estado</th><th>Resultados</th></tr></thead><tbody>';
   $page=max(1,(int)($_GET['corporate_page']??1));$offset=($page-1)*50;$n=0;
-  foreach($job['items'] as $id=>$item){if($filter!=='all'&&$item['state']!==$filter)continue;if($n++<$offset||$n>$offset+50)continue;echo '<tr><td>';if($edit&&in_array($item['state'],['processed','partial'],true))echo '<input type="checkbox" name="result_ids[]" value="'.h($id).'">';echo '</td><td>'.h($d['companies'][$id]['name']??$id).'</td><td>'.h($item['state']).'</td><td>';foreach($item['result']['result']['pages']??[] as $url=>$data){echo '<details><summary>'.h($url).'</summary><pre>'.h(json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre></details>';}foreach(cs_contact_proposals($d['companies'][$id]??[],$item) as $k=>$v)echo '<p>Propuesta '.h($k).': '.h($v['value']).'</p>';echo '</td></tr>';}
-  echo '</tbody></table></div>';if($edit){select_field('decision','Decisión',['evidence'=>'Guardar evidencias','accept'=>'Guardar evidencias y completar contactos inequívocos']);echo '<label><input type="checkbox" name="confirm" value="yes" required> He revisado las empresas seleccionadas y sus datos.</label>';end_form('Aplicar resultados');} $base='?v=public_sources&amp;corporate_state='.h($filter).'&amp;corporate_page=';if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if($n>$offset+50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
+  foreach($job['items'] as $id=>$item){if($filter!=='all'&&$item['state']!==$filter)continue;if($n++<$offset||$n>$offset+50)continue;echo '<tr><td>';if($edit&&in_array($item['state'],['processed','partial'],true))echo '<input type="checkbox" name="result_ids[]" value="'.h($id).'">';echo '</td><td>'.h($d['companies'][$id]['name']??$id).'</td><td>'.h($item['state']).'</td><td>';foreach($item['result']['result']['pages']??[] as $url=>$data){echo '<details><summary>'.h($url).'</summary><pre>'.h(json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)).'</pre></details>';}foreach(cs_enrichment_proposals($d['companies'][$id]??[],$item) as $k=>$v)echo '<p>Propuesta '.h($k).': '.h($v['value']).'</p>';echo '</td></tr>';}
+  echo '</tbody></table></div>';if($edit){select_field('decision','Decisión',['evidence'=>'Guardar evidencias','accept'=>'Guardar evidencias y completar campos inequívocos']);echo '<label><input type="checkbox" name="confirm" value="yes" required> He revisado las empresas seleccionadas y sus datos.</label>';end_form('Aplicar resultados');} $base='?v=public_sources&amp;corporate_state='.h($filter).'&amp;corporate_page=';if($page>1)echo '<a href="'.$base.($page-1).'">Anterior</a> ';if($n>$offset+50)echo '<a href="'.$base.($page+1).'">Siguiente</a>';
  }elseif($edit){
   $eligible=cs_queue_new($d['companies'],array_keys($d['companies']))['items'];
   echo '<p>'.h(count($eligible)).' empresas compatibles. Las fichas sin web HTTPS quedan fuera de esta cola.</p>';
@@ -377,6 +377,43 @@ function cs_contact_proposals(array $company,array $item):array{
  }
  return $out;
 }
+/** Structured data must identify the existing company, not merely share its domain. */
+function cs_identity_key(string $v):string{
+ return preg_replace('/[^a-z0-9]/','',strtolower(strtr(trim($v),['Á'=>'a','É'=>'e','Í'=>'i','Ó'=>'o','Ú'=>'u','Ñ'=>'n','á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','ñ'=>'n'])));
+}
+function cs_tax_id(string $v):string{
+ $v=strtoupper(preg_replace('/[\s.-]/','',trim($v)));if(str_starts_with($v,'ES'))$v=substr($v,2);
+ // Only corporate identifiers; personal identifiers are not imported automatically.
+ if(!preg_match('/^[ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]$/D',$v))return '';
+ $sum=0;for($i=1;$i<=7;$i++){$n=(int)$v[$i];if($i%2){$n*=2;$n=intdiv($n,10)+$n%10;}$sum+=$n;}
+ $digit=(10-$sum%10)%10;$letter='JABCDEFGHI'[$digit];
+ if(in_array($v[0],['A','B','E','H'],true))return $v[8]===(string)$digit?$v:'';
+ if(in_array($v[0],['N','P','Q','R','S','W'],true))return $v[8]===$letter?$v:'';
+ return in_array($v[8],[(string)$digit,$letter],true)?$v:'';
+}
+function cs_enrichment_proposals(array $company,array $item):array{
+ $out=cs_contact_proposals($company,$item);
+ if(!empty($company['directory_state'])||($company['website']??'')!==($item['url']??null)||empty($item['url']))return $out;
+ $names=[];foreach(['name','trade_name'] as $k){$v=cs_identity_key((string)($company[$k]??''));if($v!=='')$names[]=$v;}
+ $existingTax=cs_tax_id((string)($company['nif']??''));
+ $values=['trade_name'=>[],'nif'=>[]];
+ foreach($item['result']['result']['pages']??[] as $url=>$page){
+  if(cs_same_host_url($item['url'],$url)===null)continue;
+  foreach($page['organizations']??[] as $org){
+   $taxes=[];foreach(['taxID','vatID'] as $k){$v=cs_tax_id((string)($org[$k]??''));if($v!=='')$taxes[$v]=true;}
+   if($existingTax!==''&&$taxes&&!isset($taxes[$existingTax]))continue;
+   $legal=cs_identity_key((string)($org['legalName']??''));$name=cs_identity_key((string)($org['name']??''));
+   if(!($existingTax!==''&&isset($taxes[$existingTax]))&&!in_array($legal,$names,true)&&!in_array($name,$names,true))continue;
+   foreach(array_keys($taxes) as $v)$values['nif'][$v][$url]=true;
+   $v=cs_text($org['name']??null,250);
+   if($v!==''&&$legal!==''&&$name!==$legal)$values['trade_name'][$v][$url]=true;
+  }
+ }
+ foreach($values as $k=>$list)if(trim((string)($company[$k]??''))===''&&count($list)===1){
+  $v=array_key_first($list);$out[$k]=['value'=>$v,'sources'=>array_keys($list[$v])];
+ }
+ return $out;
+}
 function cs_review_results(array &$d,string $dir):string{
  require_admin();$cid=$d['settings']['active'];editable($d,$cid);
  if(field('confirm')!=='yes')fail('Confirme la revisión de los resultados.');
@@ -393,7 +430,7 @@ function cs_review_results(array &$d,string $dir):string{
    $ref=hash('sha256',$job['id'].'|'.$id.'|'.$url);
    ps_link_evidence($p,'corporate',$ref,['name'=>$p['name'],'url'=>$url,'contacts'=>$page,'investigated_at'=>date(DATE_ATOM,$item['finished']??time())]);$linked++;
   }
-  if($mode==='accept')foreach(cs_contact_proposals($p,$item) as $k=>$proposal){
+  if($mode==='accept')foreach(cs_enrichment_proposals($p,$item) as $k=>$proposal){
    $p[$k]=$proposal['value'];$p['public_source_field_history'][]=['field'=>$k,'value'=>$proposal['value'],'reference'=>$job['id'],'url'=>$proposal['sources'][0],'sources'=>$proposal['sources'],'accepted_at'=>date(DATE_ATOM)];$accepted++;
   }
   audit($d,'Revisión de investigación corporativa',$cid,$id);unset($p);
