@@ -298,3 +298,30 @@ $tp['history'][]=['kind'=>'verify','candidate'=>'a'];rc_check(tp_next($tp)['cand
 
 foreach(['juridico','asesores','contageneral','asesoriaconsulting','hola','info','fiscal','laboral'] as $box)rc_check(aw_public_mail($box.'@example.invalid'),'Buzón departamental admitido: '.$box);
 rc_check(!aw_public_mail('nombre.apellido@example.invalid')&&!aw_public_mail('info-invalido'),'Rechaza correo nominativo y sintaxis inválida');
+
+/* Withdrawal, reactivation and reassignment with isolated fixture. */
+$w=seed(json_decode(file_get_contents(__DIR__.'/fixture.json'),true,512,JSON_THROW_ON_ERROR));camp_init($w);
+$_SESSION=['role'=>'admin'];$wc=$w['settings']['active'];$ws='A01';$we=(string)array_key_first($w['companies']);$wg=$w['students'][$wc][$ws]['group'];
+$w['students'][$wc][$ws]['company']=$we;$w['students'][$wc][$ws]['site']='';$w['students'][$wc][$ws]['tutor']='';
+$w['links'][$wc][$we]['confirmed']=3;
+$w['attendance'][$wc][$ws]['2026-11-02']=['company'=>$we,'day'=>'2026-11-02','status'=>'Asistencia','minutes'=>360,'reviewed'=>true];
+$w['docs']['withdraw-fixture']=['course'=>$wc,'company'=>$we,'student'=>$ws,'shared'=>true];
+$w['feoe_calendar'][$wc]['students'][$ws]['days']['2026-11-03']=['minutes'=>360,'reason'=>'Fixture'];
+$beforeNeed=bp_group_needs($w,$wc,groups(course($w,$wc)))[$wg]['students'];
+$beforeRevision=ga_assign_revision($w,$wc,$wg);$beforeCount=count_assigned($w,$wc,$we);
+ga_set_status($w,$wc,$ws,'withdraw','Renuncia de prueba');
+rc_check(ga_withdrawn($w['students'][$wc][$ws])&&empty($w['students'][$wc][$ws]['company']),'Renuncia libera asignacion sin borrar ficha');
+rc_check(count_assigned($w,$wc,$we)===$beforeCount-1,'Renuncia devuelve plaza a empresa');
+rc_check(!empty($w['docs']['withdraw-fixture']['assignment_archived_at']),'Renuncia archiva acceso documental anterior');
+rc_check(fc_previous_totals($w,$wc,$ws,'2026-11-29')['reviewed']===360,'Renuncia conserva horas revisadas');
+rc_check(fc_dates($w,$wc,$ws)===[]&&fc_minutes($w,$wc,$ws,'2026-11-03')===0,'Renuncia suspende calendario');
+rc_check(!isset(fc_plan_students($w,$wc,$wg)[$ws]),'Renuncia excluida de planificacion colectiva');
+rc_check(bp_group_needs($w,$wc,groups(course($w,$wc)))[$wg]['students']===$beforeNeed-1,'Renuncia reduce demanda de plazas');
+rc_check($beforeRevision!==ga_assign_revision($w,$wc,$wg),'Renuncia invalida editor colectivo anterior');
+ga_set_status($w,$wc,$ws,'reactivate','Reactivacion de prueba');
+rc_check(!ga_withdrawn($w['students'][$wc][$ws])&&empty($w['students'][$wc][$ws]['company']),'Reactivacion sin recuperar plaza');
+rc_check(count($w['student_feoe_history'][$wc][$ws])===2,'Historial de renuncia y reactivacion');
+rc_check(isset(fc_plan_students($w,$wc,$wg)[$ws]),'Reactivacion permite planificar');
+$w['students'][$wc][$ws]['company']=$we;
+rc_check(!ga_document_current($w,$w['docs']['withdraw-fixture']),'Reasignacion no reactiva documento archivado');
+rc_check(fc_previous_totals($w,$wc,$ws,'2026-11-29')['reviewed']===360,'Reasignacion conserva horas historicas');
