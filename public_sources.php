@@ -35,8 +35,32 @@ function ps_action(array &$d,string $dir):string{
  foreach($validated as $ref=>$r){if(($d['public_source_reviews'][$ref]['state']??'')==='imported')continue;$d['public_source_reviews'][$ref]=['state'=>$state,'at'=>date(DATE_ATOM),'source'=>$r['source'],'name'=>$r['name']];}
  audit($d,'Revisión fuente pública: '.$state,$d['settings']['active']);flash(count($validated).' decisiones guardadas. No se ha modificado el directorio.');return '?v=public_sources';
 }
+function ps_worker_action(array &$d,string $dir):string{
+ require_admin();editable($d,$d['settings']['active']);if(field('confirm')!=='yes')fail('Confirme el cambio de configuración.');
+ $mode=field('mode');$flag=$dir.'/borme-enabled';
+ if($mode==='enable'){
+  if(is_link($flag))fail('Archivo de control no válido',409);
+  if(!is_file($flag)){
+   $fp=@fopen($flag,'x');if(!$fp)fail('No se pudo activar la investigación',503);
+   chmod($flag,0600);fclose($fp);
+  }
+ }elseif($mode==='pause'){
+  if((is_file($flag)||is_link($flag))&&!unlink($flag))fail('No se pudo suspender la investigación',503);
+ }else fail('Operación no válida');
+ audit($d,'Investigación BORME: '.$mode,$d['settings']['active']);flash($mode==='enable'?'Investigación autorizada para la próxima ejecución programada.':'Investigación suspendida; la ejecución actual terminará la fecha en curso.');return '?v=public_sources';
+}
+function ps_worker_ui(array $d,string $dir):void{
+ $enabled=is_file($dir.'/borme-enabled');$file=$dir.'/borme-status.json';$status=[];
+ if(is_file($file)&&filesize($file)<16384){$value=json_decode((string)file_get_contents($file),true);if(is_array($value))$status=$value;}
+ $labels=['running'=>'En ejecución (último estado registrado)','paused'=>'Suspendida','completed'=>'Finalizada','error'=>'Error'];
+ echo '<section class="card"><h2>Investigación automática BORME</h2><p>Autorización: <strong>'.($enabled?'Activada':'Suspendida').'</strong> · Último estado registrado: '.h($labels[$status['state']??'']??'Sin ejecuciones registradas').'</p><p>Programación prevista: diariamente a las 09:30, hora canaria. Requiere que el temporizador esté instalado y activo. La autorización no inicia una ejecución inmediata.</p>';
+ if($status){echo '<p>Inicio: '.h((string)($status['started']??'—')).' · Fin: '.h((string)($status['finished']??'—')).' · Fecha investigada: '.h((string)($status['day']??'—')).'</p><p>Procesados: '.h((int)($status['processed']??0)).' · Ya registrados: '.h((int)($status['cached']??0)).' · Sin publicación disponible: '.h((int)($status['missing']??0)).'</p>';if(isset($status['error']))echo '<p class="notice">Error registrado: '.h((string)$status['error']).'</p>';}
+ if(empty($d['courses'][$d['settings']['active']]['closed'])){form_start('ps_worker',['mode'=>$enabled?'pause':'enable']);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el cambio de autorización.</label>';end_form($enabled?'Suspender investigaciones':'Autorizar investigaciones');}
+ echo '</section>';
+}
 function ps_ui(array $d,string $dir):void{
  require_admin();echo '<div class="workspace"><section class="card"><h1>Prospección mediante fuentes públicas</h1><p>BORME · Domicilios sociales publicados, no centros de trabajo confirmados. Sin consumo de OpenAI.</p>';
+ ps_worker_ui($d,$dir);
  try{$db=ps_store($dir);if(!$db){echo '<p>Repositorio pendiente de preparación. Se necesita el archivo privado borme.sqlite y la extensión PDO SQLite.</p></section></div>';return;}
  $days=(int)$db->query('SELECT COUNT(*) FROM days')->fetchColumn();
  $page=max(1,min(100000,(int)($_GET['page']??1)));$states=['pending'=>'Pendientes','reviewed'=>'Revisadas','discarded'=>'Descartadas','imported'=>'Incorporadas','all'=>'Todas'];
