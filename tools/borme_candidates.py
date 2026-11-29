@@ -118,7 +118,7 @@ def scan_day(db, day, refresh=False):
         document, source, is_text = read_document(ident, day)
         rows = list(extract(document, ident, key, source, is_text))
         # A document without recognizable entry markers is not a successful parse.
-        if not re.search(r"\b\d{4,8}\s*[-–]", document):
+        if not re.search(r"\b\d{4,8}\s*[-–]", document) or not re.search(r"\(R\.\s*M\.",document,re.I):
             raise ValueError("Unrecognized BORME document: "+ident)
         with db:
             db.execute("INSERT INTO documents VALUES(?,?,?,?,?) ON CONFLICT(reference) DO UPDATE SET day=excluded.day,source=excluded.source,completed_at=excluded.completed_at,candidates=excluded.candidates",
