@@ -312,6 +312,7 @@ function common_doc_active(array $doc):bool{return ($doc['scope']??'')==='course
 
 function fc_valid_date(string $s):bool{return preg_match('/^\d{4}-\d{2}-\d{2}$/D',$s)===1&&checkdate((int)substr($s,5,2),(int)substr($s,8,2),(int)substr($s,0,4));}
 function fc_minutes(array $d,string $cid,string $sid,string $day):int{
+ if(($d['students'][$cid][$sid]['feoe_status']??'')==='withdrawn')return 0;
  if(!fc_valid_date($day))return 0;
  $st=$d['students'][$cid][$sid]??null;if(!$st)return 0;
  $plan=fc_pattern($d,$cid,$sid);
@@ -326,6 +327,7 @@ function fc_minutes(array $d,string $cid,string $sid,string $day):int{
  return (int)($plan['week'][(int)date('N',strtotime($day))]??0);
 }
 function fc_dates(array $d,string $cid,string $sid):array{
+ if(($d['students'][$cid][$sid]['feoe_status']??'')==='withdrawn')return [];
  $g=fc_pattern($d,$cid,$sid);$dates=[];
  if(fc_valid_date($g['start']??'')&&fc_valid_date($g['end']??'')&&$g['start']<=$g['end']){
   $day=$g['start'];for($i=0;$i<730&&$day<=$g['end'];$i++,$day=date('Y-m-d',strtotime($day.' +1 day')))if(($m=fc_minutes($d,$cid,$sid,$day))>0)$dates[$day]=$m;
