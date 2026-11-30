@@ -2487,6 +2487,7 @@ function tp_step(array &$d,array $cfg,string $dir,$lock):never{
  $step=tp_next($j);if(!$step){$j['state']='Finalizada';$d['territorial_prospecting'][$owner]=$j;save_db($dir,$d);aq_json(tp_status($j));}
  $wait=15-(time()-(int)($p['last_request']??0));if($wait>0)aq_json(['wait'=>$wait+1]+tp_status($j));
  $token=uid();$j['attempt']=['token'=>$token,'started'=>time(),'step'=>$step];$j['state']='Consultando';$d['territorial_prospecting'][$owner]=$j;$d['ai_profiles'][$owner]['last_request']=time();save_db($dir,$d);
+ ignore_user_abort(true); // Complete the already reserved API attempt even if the browser disconnects.
  flock($lock,LOCK_UN);
  try{$r=aw_request($p,$owner,$dir,tp_query($j,$step),$step['kind']==='verify'?5:15);}catch(Throwable $e){$r=['error'=>'Consulta no confirmada. Compruebe el consumo antes de continuar.'];}
  if(!flock($lock,LOCK_EX))aq_json(['error'=>'No se pudo confirmar el guardado. Revise el consumo.'],503);
