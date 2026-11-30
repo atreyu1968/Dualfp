@@ -2449,11 +2449,20 @@ function tp_job(array $d,string $owner):?array{return $d['territorial_prospectin
 function tp_action(string $action,array &$d):string{
  require_admin();$owner=ai_owner();$cid=$d['settings']['active'];editable($d,$cid);$back='?v=territorial_prospecting';$j=tp_job($d,$owner);
  if($action==='tp_create'){
-  if($j)fail('Conserve o descarte expresamente la investigación anterior antes de crear otra.',409);
+  if($j&&!empty($j['attempt']))fail('Resuelva primero la consulta en curso o sin confirmar.',409);
+  $restore=field('restore_job',100);
+  if($restore!==''){
+   $saved=$d['territorial_prospecting_archive'][$owner][$restore]??null;
+   if(!$saved||$saved['course']!==$cid||!empty($saved['attempt']))fail('Investigación guardada no disponible para este curso.',409);
+   if($j)$d['territorial_prospecting_archive'][$owner][$j['id']]=$j;
+   unset($d['territorial_prospecting_archive'][$owner][$restore]);
+   $saved['revision']=uid();$d['territorial_prospecting'][$owner]=$saved;return $back;
+  }
   $m=field('municipality',100);$l=location_clean_label(field('locality',100));$sector=field('sector',160);$profile=field('profile',30);$budget=integer('budget',200);
   if(!in_array($m,location_municipalities(),true)||!$sector||!in_array($profile,['advisory','ett','general'],true)||$budget<8||field('confirm')!=='yes')fail('Complete los filtros y autorice de 8 a 200 consultas API.');
   $cat=location_catalogue();if($l!==''&&isset($cat[$m])){$l=location_catalogue_key($l,array_keys($cat[$m]));if(!isset($cat[$m][$l]))fail('Localidad no asociada al municipio.');}
   $lines=tp_lines($profile);$plan=tp_plan($profile,array_keys($lines));
+  if($j)$d['territorial_prospecting_archive'][$owner][$j['id']]=$j;
   $d['territorial_prospecting'][$owner]=['id'=>uid(),'course'=>$cid,'municipality'=>$m,'locality'=>$l,'sector'=>$sector,'profile'=>$profile,'budget'=>$budget,'plan'=>$plan,'history'=>[],'rows'=>[],'dry'=>0,'attempt'=>null,'state'=>'Preparada','created'=>time(),'revision'=>uid()];return $back;
  }
  if(!$j||($j['course']!==$cid&&$action!=='tp_discard')||!hash_equals($j['id'],field('job')))fail('Investigación no disponible',409);
@@ -2513,9 +2522,13 @@ function tp_step(array &$d,array $cfg,string $dir,$lock):never{
 function tp_ui(array $d):void{
  require_admin();$owner=ai_owner();$cid=$d['settings']['active'];$j=tp_job($d,$owner);$p=$d['ai_profiles'][$owner]??[];
  echo '<div class="workspace"><h1>Prospección territorial por fases</h1><p>Investigación acumulativa con líneas de búsqueda alternativas, contraste con el directorio y comprobaciones individuales. Las cifras no certifican un censo completo.</p>';
- if(!$j){
-  echo '<section class="card"><h2>Crear investigación</h2>';form_start('tp_create');$ms=location_municipalities();select_field('municipality','Municipio',array_combine($ms,$ms),'Arona');input('locality','Localidad concreta (vacío: municipio completo)');input('sector','Actividad o sector','','text',true);select_field('profile','Estrategia',['advisory'=>'Asesorías fiscales, contables y laborales','ett'=>'Empresas de trabajo temporal','general'=>'Otro sector'],'general');input('budget','Máximo de peticiones API (8–200)',40,'number',true);echo '<p>Se ejecutan ocho líneas iniciales, hasta cuatro ampliaciones y, con el presupuesto restante, hasta cuatro búsquedas individuales por candidata, con estrategias distintas, sin obligación de agotar el presupuesto. Las fichas incompletas no se importan. El criterio de saturación (dos ampliaciones sin empresas nuevas) es orientativo. Cada petición puede realizar varias operaciones web y tener coste variable.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> Autorizo como máximo el número indicado de peticiones API al iniciar la ejecución.</label>';end_form('Preparar investigación');echo '</section></div>';return;
+ if(!$j||empty($j['attempt'])){
+  echo '<section class="card"><h2>Nueva investigación · cambiar municipio o sector</h2><p>Al preparar otra búsqueda, la anterior se conserva íntegramente en el historial. No se realizan consultas API al cambiar de investigación.</p>';form_start('tp_create');$ms=location_municipalities();select_field('municipality','Municipio',array_combine($ms,$ms),'Arona');input('locality','Localidad concreta (vacío: municipio completo)');input('sector','Actividad o sector','','text',true);select_field('profile','Estrategia',['advisory'=>'Asesorías fiscales, contables y laborales','ett'=>'Empresas de trabajo temporal','general'=>'Otro sector'],'general');input('budget','Máximo de peticiones API (8–200)',40,'number',true);echo '<p>Se ejecutan ocho líneas iniciales, hasta cuatro ampliaciones y, con el presupuesto restante, hasta cuatro búsquedas individuales por candidata, con estrategias distintas, sin obligación de agotar el presupuesto. Las fichas incompletas no se importan. El criterio de saturación (dos ampliaciones sin empresas nuevas) es orientativo. Cada petición puede realizar varias operaciones web y tener coste variable.</p><label class="check"><input type="checkbox" name="confirm" value="yes" required> Autorizo como máximo el número indicado de peticiones API al iniciar la ejecución.</label>';end_form('Preparar investigación');echo '</section>';
  }
+ $saved=$d['territorial_prospecting_archive'][$owner]??[];
+ if($saved){echo '<section class="card"><h2>Investigaciones guardadas</h2>';foreach(array_reverse($saved,true) as $id=>$item){echo '<p><strong>'.h($item['sector'].' · '.$item['municipality'].' · '.$item['locality']).'</strong> · '.h($item['state']).' · '.h(count($item['history']).'/'.$item['budget']).' peticiones</p>';if($item['course']===$cid&&(!$j||empty($j['attempt']))){form_start('tp_create',['restore_job'=>$id]);end_form('Abrir investigación guardada');}}echo '</section>';}
+ if(!$j){echo '</div>';return;}
+
  $status=tp_status($j);echo '<section class="card"><h2>'.h($j['sector'].' · '.$j['municipality'].' · '.$j['locality']).'</h2><p>Estado: <strong>'.h($j['state']).'</strong> · Presupuesto: '.h($status['done']).'/'.h($j['budget']).' peticiones consumidas o no confirmadas.</p><div class="metrics">';foreach(['new'=>'Nuevas candidatas','known'=>'Coincidencias con directorio','related'=>'Posibles marcas relacionadas','verified'=>'Comprobaciones con coincidencia','imported'=>'Importadas','ready'=>'Listas con correo y teléfono','missing'=>'Pendientes de contacto'] as $k=>$label)panel_metric($label,$status[$k]);echo '</div>';
  if($j['course']!==$cid){echo '<p class="notice">Investigación de otro curso. Puede cerrar esta investigación sin borrar las fichas importadas.</p>';form_start('tp_discard',['job'=>$j['id']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Descartar resultados restantes del curso anterior.</label>';end_form('Cerrar investigación anterior');echo '</section></div>';return;}
  if(!empty($j['attempt']))echo '<p class="notice">Consulta en curso o sin confirmar; no se reenvía automáticamente.</p>';
