@@ -1,11 +1,32 @@
 <?php
 declare(strict_types=1);
 if(realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__){http_response_code(404);exit;}
+/* Conservative manual sequence: unknown or parallel contact history requires review. */
+function mc_sequence(array $d,string $cid,string $id,array $l):array{
+ $mid=master_id($id);$first=$d['first_contact'][$mid]??[];
+ if(isset($d['annual_responses'][$cid][$mid]))return ['','Respuesta anual recibida'];
+ if(!empty($first)&&($first['course']??'')===$cid)return ['','Gestionar desde Primer contacto (historial existente)'];
+ foreach($d['campaigns']??[] as $p)if(($p['course']??'')===$cid)foreach($p['rows']??[] as $eid=>$row)if(master_id((string)$eid)===$mid&&(!in_array($p['state']??'',['cancelled'],true)||!empty($row['attempts'])))return ['','Revisar campaña existente'];
+ $history=$d['mail_manual_sequence'][$cid][$mid]??[];$previous=ar_previous($d,$cid,$mid);
+ if(!camp_status_ok($l))return ['','Estado de colaboración: requiere gestión específica'];
+ $last=$history?end($history):null;
+ if(!$last){
+  foreach($d['links'][$cid]??[] as $eid=>$other)if(master_id((string)$eid)===$mid&&!empty($other['history']))return ['','Historial previo sin clasificar: revisar antes de contactar'];
+  return [$previous?'renovacion_anual':'empresa','Pendiente de contacto'];
+ }
+ $when=strtotime($last['at']??'');if(!$when)return ['','Fecha de contacto no válida'];
+ $next=['empresa'=>'recordatorio_1','recordatorio_1'=>'recordatorio_2','recordatorio_2'=>'recordatorio_3','renovacion_anual'=>'renovacion_recordatorio'][$last['template']??'']??'';
+ if(!$next)return ['','Secuencia finalizada'];
+ foreach($d['links'][$cid]??[] as $eid=>$other)if(master_id((string)$eid)===$mid)foreach($other['history']??[] as $event){$at=strtotime($event['at']??'');if($at===false||($at>=$when&&($event['mc_sequence_id']??'')!==($last['id']??'')&&($event['mc_sequence_id']??'')===''))return ['','Contacto posterior o sin clasificar: revisar'];}
+ if(time()<$when+7*86400)return ['','Esperar hasta '.date('d/m/Y',$when+7*86400)];
+ return [$next,'Pendiente desde '.date('d/m/Y',$when+7*86400)];
+}
+function mc_sequence_keys():array{return ['empresa','recordatorio_1','recordatorio_2','recordatorio_3','renovacion_anual','renovacion_recordatorio'];}
 function mc_rows(array $d,string $cid):array {
  $out=[];foreach(active_company_links($d,$cid) as $id=>$l){
   if($l['status']==='Rechazada')continue;$e=company($d,(string)$id);
-  $m=array_values(array_filter(camp_emails($e),fn($v)=>!isset($d['campaign_optouts'][$v])));if(!$m)continue;
-  $out[(string)$id]=['name'=>$e['name'],'kind'=>$e['kind'],'zone'=>$e['zone'],'sector'=>$e['sector'],'group'=>$l['group'],'status'=>$l['status'],'email'=>$m[0],'mails'=>$m,'pending'=>camp_status_ok($l)&&!$l['history'],'revision'=>count($l['history'])];
+  $m=array_values(array_filter(camp_emails($e),fn($v)=>!isset($d['campaign_optouts'][$v])&&!camp_season_blocked($d,(string)$id,$v)));if(!$m)continue;
+  [$suggested,$reason]=$e['kind']==='Empresa'?mc_sequence($d,$cid,(string)$id,$l):['','Seleccionar plantilla del tipo de entidad'];$out[(string)$id]=['suggested'=>$suggested,'reason'=>$reason,'name'=>$e['name'],'kind'=>$e['kind'],'zone'=>$e['zone'],'sector'=>$e['sector'],'group'=>$l['group'],'status'=>$l['status'],'email'=>$m[0],'mails'=>$m,'pending'=>camp_status_ok($l)&&!$l['history'],'revision'=>count($l['history'])];
  }return $out;
 }
 function mc_templates(array $d,array $cfg,string $cid):array{
@@ -45,16 +66,16 @@ function mc_library(array $d,array $cfg,string $cid,bool $ed):void{
  if($ed){form_start('mc_template_save',['c'=>$cid,'template'=>$key]);input('subject','Asunto editable',$custom['subject']??$t['subject']);area('body','Texto editable',$custom['body']??$t['body']);end_form('Guardar plantilla institucional');if($custom){form_start('mc_template_reset',['c'=>$cid,'template'=>$key]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Restaurar el texto original de esta plantilla</label>';end_form('Restaurar original');}}
  echo '<p><a class="button secondary" href="?v=mail_preparer&amp;c='.h($cid).'">Ir al preparador de destinatarios</a></p></section>';
 }
-function mc_select(array $d,string $cid,array $ids,string $kind):array{
+function mc_select(array $d,string $cid,array $ids,string $kind,string $template):array{
  $rows=mc_rows($d,$cid);$out=[];$seen=[];$masters=[];
  foreach($ids as $id){if(!is_string($id)||!isset($rows[$id])||$rows[$id]['kind']!==$kind)fail('Selección no disponible o de otro tipo de entidad. Revise las fichas.',400);
- $r=$rows[$id];$master=master_id($id);if(isset($masters[$master])||isset($seen[$r['email']]))continue;
+ $r=$rows[$id];if(in_array($template,mc_sequence_keys(),true)&&$r['suggested']!==$template)fail('La fase de contacto ya no corresponde a esta empresa. Revise las comunicaciones pendientes.',409);$master=master_id($id);if(isset($masters[$master])||isset($seen[$r['email']]))continue;
  $masters[$master]=true;$seen[$r['email']]=true;$out[$id]=$r;}
  return $out;
 }
 function mc_batch(array $d,string $cid):array{
  $b=$_SESSION['mc_batch']??null;if(!$b||$b['course']!==$cid||$b['expires']<time())fail('Preparación caducada. Genere una nueva.',400);
- $current=mc_rows($d,$cid);foreach($b['rows'] as $id=>$r)if(!isset($current[$id])||$current[$id]['email']!==$r['email']||$current[$id]['kind']!==$r['kind'])fail('Ha cambiado un destinatario o existe una baja. Prepare de nuevo el listado.',409);
+ $current=mc_rows($d,$cid);foreach($b['rows'] as $id=>$r)if(!isset($current[$id])||$current[$id]['email']!==$r['email']||$current[$id]['kind']!==$r['kind']||(in_array($b['template'],mc_sequence_keys(),true)&&$current[$id]['suggested']!==$b['template']))fail('Ha cambiado un destinatario o existe una baja. Prepare de nuevo el listado.',409);
  return $b;
 }
 function mc_action(string $action,array &$d,array $cfg,string $cid):string{
@@ -69,7 +90,7 @@ function mc_action(string $action,array &$d,array $cfg,string $cid):string{
  }
  if($action==='mc_prepare'){
   $templates=mc_templates($d,$cfg,$cid);$key=field('template');if(!isset($templates[$key]))fail('Plantilla no válida');$ids=$_POST['selected']??[];if(!is_array($ids)||!$ids||count($ids)>100)fail('Seleccione entre 1 y 100 colaboraciones');
-  $t=$templates[$key];$rows=mc_select($d,$cid,$ids,$t['kind']);if(!$rows)fail('No hay destinatarios');
+  $t=$templates[$key];$rows=mc_select($d,$cid,$ids,$t['kind'],$key);if(!$rows)fail('No hay destinatarios');
   $_SESSION['mc_batch']=['id'=>uid(),'course'=>$cid,'expires'=>time()+1800,'rows'=>$rows,'template'=>$key,'subject'=>$t['subject'],'body'=>$t['body']];return $back.'&draft=1';
  }
  $b=mc_batch($d,$cid);if(field('batch')!==$b['id'])fail('Preparación sustituida. Recargue la página.',409);
@@ -82,7 +103,7 @@ function mc_action(string $action,array &$d,array $cfg,string $cid):string{
   $subject=field('subject',500);$body=field('body',6000);if(!$subject||!$body||preg_match('/[\r\n]/',$subject))fail('Asunto y mensaje obligatorios');
   $date=field('next',10);if($date&&(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4))||$date<date('Y-m-d')))fail('Fecha de seguimiento inválida');
   $ids=array_unique($ids,SORT_REGULAR);foreach($ids as $id){if(!is_string($id)||!isset($b['rows'][$id]))fail('Destinatario no preparado');if(count($d['links'][$cid][$id]['history'])!==$b['rows'][$id]['revision'])fail('Una ficha ha cambiado. Prepare nuevamente antes de registrar.',409);}
-  foreach($ids as $id){$l=&$d['links'][$cid][$id];$l['history'][]=['at'=>date(DATE_ATOM),'type'=>'Correo institucional · registrado por administrador','note'=>'Envío externo declarado a '.$b['rows'][$id]['email'].' · '.$subject."\n".$body];if($l['status']==='Identificada')$l['status']='Contactada';if($date)$l['next']=$date;unset($l);audit($d,'Envío institucional registrado',$cid,$id);}
+  foreach($ids as $id){$l=&$d['links'][$cid][$id];$eventId=uid();$at=date(DATE_ATOM);if(in_array($b['template'],mc_sequence_keys(),true))$d['mail_manual_sequence'][$cid][master_id($id)][]=['id'=>$eventId,'at'=>$at,'template'=>$b['template'],'email'=>$b['rows'][$id]['email']];$l['history'][]=['mc_sequence_id'=>$eventId,'at'=>$at,'type'=>'Correo institucional · registrado por administrador','note'=>'Envío externo declarado a '.$b['rows'][$id]['email'].' · '.$subject."\n".$body];if($l['status']==='Identificada')$l['status']='Contactada';if($date)$l['next']=$date;unset($l);audit($d,'Envío institucional registrado',$cid,$id);}
   unset($_SESSION['mc_batch']);flash(count($ids).' envíos registrados manualmente. No se ha remitido correo desde FP Dual ni se han concedido permisos de campaña.');return $back;
  }
  fail('Acción desconocida');
@@ -100,7 +121,10 @@ function mc_ui(array $d,array $cfg,string $cid,bool $ed):void{
   input('next','Próximo contacto (opcional)','','date');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo que los mensajes seleccionados se enviaron desde mi gestor institucional y que el asunto y texto son los registrados aquí.</label>';end_form('Registrar envíos realizados');a('mail_preparer','Preparar otro listado',$cid);echo '</section>';return;
  }
  $rows=mc_rows($d,$cid);$templates=mc_templates($d,$cfg,$cid);$zones=$sectors=[];foreach($rows as $r){if($r['zone'])$zones[$r['zone']]=$r['zone'];if($r['sector'])$sectors[$r['sector']]=$r['sector'];}ksort($zones);ksort($sectors);
- form_start('mc_prepare',['c'=>$cid]);echo '<div class="fields"><label>Plantilla<select name="template" id="mc-template">';foreach($templates as $key=>$t)echo '<option value="'.h($key).'" data-kind="'.h($t['kind']).'">'.h($t['label']).'</option>';echo '</select></label><label>Buscar<input id="mc-search" placeholder="Empresa o correo"></label><label>Localidad<select id="mc-zone"><option value="">Todas</option>';foreach($zones as $v)echo '<option>'.h($v).'</option>';echo '</select></label><label>Sector<select id="mc-sector"><option value="">Todos</option>';foreach($sectors as $v)echo '<option>'.h($v).'</option>';echo '</select></label><label>Grupo<select id="mc-group"><option value="">Todos</option>';foreach(groups(course($d,$cid)) as $k=>$v)echo '<option value="'.h($k).'">'.h($v).'</option>';echo '</select></label><label class="check"><input type="checkbox" id="mc-pending" checked> Solo pendientes de primer contacto</label></div><div class="actions"><button type="button" class="secondary" id="mc-select">Seleccionar visibles</button><button type="button" class="secondary" id="mc-reset">Desmarcar todo</button><span id="mc-count" role="status"></span></div><div class="scroll"><table id="mc-table"><thead><tr><th>Seleccionar</th><th>Entidad / correo principal</th><th>Grupo</th><th>Estado</th></tr></thead><tbody>';
- foreach($rows as $id=>$r){echo '<tr data-kind="'.h($r['kind']).'" data-zone="'.h($r['zone']).'" data-sector="'.h($r['sector']).'" data-group="'.h($r['group']).'" data-pending="'.($r['pending']?'yes':'no').'"><td><input aria-label="Seleccionar '.h($r['name']).'" type="checkbox" name="selected[]" value="'.h($id).'"></td><td>'.h($r['name']).'<small>'.h($r['email'].' · '.$r['zone'].' · '.$r['sector']).'</small></td><td>'.h($d['courses'][$cid]['groups'][$r['group']]['name']??'').'</td><td>'.h($r['status']).'</td></tr>';}
+ echo '<details class="card" open><summary>Comunicaciones pendientes según historial</summary><p>Solo colaboraciones del curso ya vinculadas, con fase inequívoca. Las empresas con historial de otros módulos se derivan a su circuito original. No se envía correo.</p><p><a href="?v=first_contacts&amp;c='.h($cid).'">Primer contacto y renovaciones del directorio general</a> · <a href="?v=annual_responses&amp;c='.h($cid).'">Respuestas anuales</a> · <a href="?v=campaigns&amp;c='.h($cid).'">Campañas</a></p>';
+ foreach(mc_sequence_keys() as $key){$eligible=array_filter($rows,fn($r)=>$r['suggested']===$key);if(!$eligible)continue;echo '<details><summary>'.h($templates[$key]['label']).' ('.count($eligible).')</summary>';form_start('mc_prepare',['c'=>$cid,'template'=>$key]);foreach(array_slice($eligible,0,100,true) as $id=>$row)echo '<label class="check"><input type="checkbox" name="selected[]" value="'.h($id).'"> '.h($row['name'].' · '.$row['email']).'</label>';end_form('Preparar seleccionadas');echo '</details>';}
+ echo '</details>';
+ form_start('mc_prepare',['c'=>$cid]);echo '<div class="fields"><label>Plantilla<select name="template" id="mc-template">';foreach($templates as $key=>$t)echo '<option value="'.h($key).'" data-kind="'.h($t['kind']).'">'.h($t['label']).'</option>';echo '</select></label><label>Buscar<input id="mc-search" placeholder="Empresa o correo"></label><label>Localidad<select id="mc-zone"><option value="">Todas</option>';foreach($zones as $v)echo '<option>'.h($v).'</option>';echo '</select></label><label>Sector<select id="mc-sector"><option value="">Todos</option>';foreach($sectors as $v)echo '<option>'.h($v).'</option>';echo '</select></label><label>Grupo<select id="mc-group"><option value="">Todos</option>';foreach(groups(course($d,$cid)) as $k=>$v)echo '<option value="'.h($k).'">'.h($v).'</option>';echo '</select></label><label class="check"><input type="checkbox" id="mc-pending" checked> Solo pendientes de la plantilla seleccionada</label></div><div class="actions"><button type="button" class="secondary" id="mc-select">Seleccionar visibles</button><button type="button" class="secondary" id="mc-reset">Desmarcar todo</button><span id="mc-count" role="status"></span></div><div class="scroll"><table id="mc-table"><thead><tr><th>Seleccionar</th><th>Entidad / correo principal</th><th>Grupo</th><th>Estado</th></tr></thead><tbody>';
+ foreach($rows as $id=>$r){echo '<tr data-kind="'.h($r['kind']).'" data-zone="'.h($r['zone']).'" data-sector="'.h($r['sector']).'" data-group="'.h($r['group']).'" data-suggested="'.h($r['suggested']).'" data-pending="'.($r['pending']?'yes':'no').'"><td><input aria-label="Seleccionar '.h($r['name']).'" type="checkbox" name="selected[]" value="'.h($id).'"></td><td>'.h($r['name']).'<small>'.h($r['email'].' · '.$r['zone'].' · '.$r['sector']).'</small></td><td>'.h($d['courses'][$cid]['groups'][$r['group']]['name']??'').'</td><td>'.h($r['status']).'<small>'.h($templates[$r['suggested']]['label']??$r['reason']).'</small></td></tr>';}
  echo '</tbody></table></div>';end_form('Preparar destinatarios y plantilla');echo '</section>';
 }
