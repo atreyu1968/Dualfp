@@ -113,6 +113,28 @@ function mc_action(string $action,array &$d,array $cfg,string $cid):string{
  }
  fail('Acción desconocida');
 }
+/* Communication overview: counts are read-only and use each module's own records. */
+function mc_center(array $d,array $cfg,string $cid,bool $ed):void{
+ require_admin();$templates=mc_templates($d,$cfg,$cid);$rows=mc_rows($d,$cid);$unique=[];$ambiguous=[];
+ foreach($rows as $id=>$row){$mid=master_id((string)$id);if(isset($unique[$mid])&&$unique[$mid]['suggested']!==$row['suggested'])$ambiguous[$mid]=true;$unique[$mid]=$row;}
+ $counts=array_fill_keys(mc_sequence_keys(),0);$review=0;$wait=0;$finished=0;
+ foreach($unique as $mid=>$row){if(isset($ambiguous[$mid])){$review++;continue;}if(isset($counts[$row['suggested']]))$counts[$row['suggested']]++;elseif(str_starts_with($row['reason'],'Esperar hasta'))$wait++;elseif($row['reason']==='Secuencia finalizada')$finished++;else $review++;}
+ $new=0;$linked=0;foreach($d['inbox']??[] as $m){if(($m['state']??'')==='new')$new++;if(($m['state']??'')==='linked')$linked++;}
+ $manual=0;foreach($d['mail_manual_sequence'][$cid]??[] as $events)$manual+=count($events);
+ $holds=count($d['mail_manual_hold'][$cid]??[]);$annual=ar_overview($d,$cid);
+ $campaigns=0;foreach($d['campaigns']??[] as $p)if(($p['course']??'')===$cid&&($p['state']??'')==='active')$campaigns++;
+ $blocked=0;$noemail=0;foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;$m=camp_emails($e);if(!$m){$noemail++;continue;}if(!array_filter($m,fn($v)=>!isset($d['campaign_optouts'][$v])&&!camp_season_blocked($d,(string)$mid,$v)))$blocked++;}
+ $base='&amp;c='.h(rawurlencode($cid));
+ echo '<section class="card"><h2>Centro de comunicaciones empresariales</h2><p>Resumen del curso seleccionado. El buzón y el directorio son generales. Cada indicador mantiene su ámbito: no sumar historiales de circuitos distintos como si fueran envíos únicos.</p><div class="metrics">';
+ foreach(['Mensajes nuevos del buzón (global)'=>$new,'Mensajes vinculados (global)'=>$linked,'Comunicaciones manuales pendientes'=>array_sum($counts),'En espera de siete días'=>$wait,'Secuencias finalizadas'=>$finished,'Requieren revisión o gestión específica'=>$review,'Envíos de secuencia registrados'=>$manual,'Secuencias suspendidas'=>$holds,'Colaboradoras anteriores sin respuesta anual'=>count($annual['unanswered']),'Campañas activas'=>$campaigns,'Empresas sin correo (global)'=>$noemail,'Empresas con todos sus correos bloqueados (global)'=>$blocked] as $label=>$value)panel_metric($label,$value);
+ echo '</div><div class="actions"><a class="button" href="?v=inbox">Abrir buzón</a><a class="button" href="?v=mail_preparer'.$base.'">Preparar comunicaciones</a><a class="button secondary" href="?v=mail_preparer&amp;library=1'.$base.'">Biblioteca de plantillas</a></div></section>';
+ echo '<section class="card"><h2>Comunicaciones pendientes por fase</h2><table><thead><tr><th>Tipo</th><th>Empresas</th></tr></thead><tbody>';foreach($counts as $key=>$n)echo '<tr><td>'.h($templates[$key]['label']).'</td><td>'.h($n).'</td></tr>';echo '</tbody></table><p>Los recuentos se deduplican por empresa, no por correo. El preparador comprueba destinatarios y permisos antes de registrar cada lote.</p><a class="button secondary" href="?v=mail_preparer'.$base.'">Revisar y preparar lotes</a></section>';
+ echo '<section class="card"><h2>Otros circuitos de comunicación</h2><div class="actions"><a class="button secondary" href="?v=first_contacts'.$base.'">Primer contacto institucional</a><a class="button secondary" href="?v=first_contacts&amp;phase=renewal'.$base.'">Invitaciones de renovación</a><a class="button secondary" href="?v=annual_responses'.$base.'">Respuestas anuales</a><a class="button secondary" href="?v=campaigns'.$base.'">Campañas y automatización</a></div><p>Esta pantalla no activa campañas ni envía mensajes. Los historiales antiguos o incompatibles requieren revisión.</p></section>';
+ echo '<section class="card"><h2>Últimos registros de secuencias manuales</h2><table><thead><tr><th>Fecha</th><th>Empresa</th><th>Plantilla</th><th>Correo</th></tr></thead><tbody>';
+ $events=[];foreach($d['mail_manual_sequence'][$cid]??[] as $mid=>$items)foreach($items as $item)$events[]=$item+['company'=>(string)$mid];usort($events,fn($a,$b)=>strcmp($b['at']??'',$a['at']??''));
+ foreach(array_slice($events,0,50) as $e)echo '<tr><td>'.h($e['at']??'').'</td><td>'.h($d['companies'][$e['company']]['name']??'Ficha no disponible').'</td><td>'.h($templates[$e['template']]['label']??$e['template']).'</td><td>'.h($e['email']??'').'</td></tr>';
+ if(!$events)echo '<tr><td colspan="4">No hay registros estructurados de secuencias manuales en este curso.</td></tr>';echo '</tbody></table></section>';
+}
 function mc_ui(array $d,array $cfg,string $cid,bool $ed):void{
  require_admin();if(($_GET['library']??'')==='1'){mc_library($d,$cfg,$cid,$ed);return;}echo '<p><a class="button secondary" href="?v=mail_preparer&amp;library=1&amp;c='.h($cid).'">Biblioteca de plantillas de correo</a></p>';
  echo '<section class="card"><h2>Preparador de correo institucional</h2><p>Seleccione únicamente contactos cuya comunicación esté permitida por el centro y el proveedor. La aplicación prepara los mensajes; el envío lo realiza usted en su gestor institucional. Use preferentemente mensajes individuales. Si se permite un envío colectivo, utilice CCO. No se autorizan campañas Resend por preparar o registrar correos.</p>';
