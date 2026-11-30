@@ -88,6 +88,12 @@ function ib_action(string $action,array &$d,array $cfg,string $dir):string {
  if($action==='ib_archive'){if($m['state']==='new')$m['state']='archived';return $back;}
  if($action==='ib_reopen'){if($m['state']==='archived')$m['state']='new';return $back.'&id='.rawurlencode($id);}
  if($action==='ib_delete'){if(field('confirm')!=='yes')fail('Confirme la eliminación');$d['inbox_deleted'][$id]=time();unset($d['inbox'][$id]);audit($d,'Mensaje del buzón eliminado');return $back;}
+ if($action==='ib_hold_manual'){
+  $cid=field('course');$mid=field('company');editable($d,$cid);
+  if(!company_active($d,$mid)||!in_array($mid,ib_matching($d,$m['from']),true)||field('confirm')!=='yes')fail('Confirme la identidad de la empresa y la respuesta.');
+  $d['mail_manual_hold'][$cid][$mid]=['at'=>date(DATE_ATOM),'message'=>$id,'reason'=>'Respuesta revisada por administrador'];
+  audit($d,'Secuencia manual de captación suspendida por respuesta',$cid,$mid);flash('Recordatorios manuales suspendidos. No se modifican plazas ni permisos.');return $back.'&id='.rawurlencode($id);
+ }
  if($action==='ib_link'){
   if($m['state']==='linked')fail('Mensaje ya vinculado');$cid=field('course');$eid=field('link');editable($d,$cid);participation($d,$cid,$eid);
   $note=field('note',2000);if(!$note)fail('Escriba una nota revisada para el historial');
@@ -114,6 +120,7 @@ function ib_ui(array $d,array $cfg):void {
   if($m['fetch']==='ready'){echo '<pre class="pre">'.h($m['body']).'</pre>';if(!empty($m['truncated']))echo '<p>Texto truncado: consulte el original en Resend.</p>';}else{form_start('ib_retry',['id'=>$id]);end_form('Reintentar recuperación');}
   if($m['attachments'])echo '<p>Adjuntos (solo nombres; consultar original en Resend): '.h(implode(', ',$m['attachments'])).'</p>';
   $match=ib_matching($d,$m['from']);echo '<p>Coincidencias del remitente (no acreditan identidad): '.h(implode(', ',array_map(fn($e)=>$d['companies'][$e]['name'],$match))?:'Ninguna').'</p>';
+  if($match){$active=$d['settings']['active'];if(empty($d['courses'][$active]['closed'])){echo '<details><summary>Suspender recordatorios manuales por respuesta recibida</summary><p>Seleccione la empresa correcta, incluso si todavía no tiene grupo asignado. No implica aceptar ni rechazar plazas.</p>';foreach($match as $mid){if(!company_active($d,$mid))continue;form_start('ib_hold_manual',['id'=>$id,'course'=>$active,'company'=>$mid]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo que el mensaje corresponde a '.h($d['companies'][$mid]['name']).'</label>';end_form('Suspender recordatorios manuales');}echo '</details>';}}
   if($m['state']!=='linked'){
    foreach($d['courses'] as $cid=>$c){if($c['closed'])continue;$opts=[''=>'Seleccione una colaboración'];foreach($d['links'][$cid]??[] as $eid=>$l)$opts[$eid]=collaboration_label($d,$cid,(string)$eid);if(count($opts)<2)continue;echo '<details><summary>Vincular al curso '.h($c['name']).'</summary>';form_start('ib_link',['id'=>$id,'course'=>$cid]);select_field('link','Colaboración',$opts);area('note','Nota revisada para el tutor (no se copia el correo completo)','');end_form('Vincular respuesta');echo '</details>';}
    form_start($m['state']==='archived'?'ib_reopen':'ib_archive',['id'=>$id]);end_form($m['state']==='archived'?'Reabrir':'Archivar sin vincular');
