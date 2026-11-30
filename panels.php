@@ -2314,7 +2314,44 @@ function aq_company_panel(array $d,string $mid):void{
  require_admin();echo '<section class="card"><h2>Calidad y enriquecimiento inteligente de la ficha</h2><p>Busca información pública para completar campos ausentes, sin sobrescribir datos existentes.</p>';
  echo '<div data-aq-root data-csrf="'.h($_SESSION['csrf']).'"><input type="checkbox" data-aq-item value="'.h($mid).'" data-name="'.h($d['companies'][$mid]['name']).'" checked hidden>';aq_controls($d);echo '</div>';aq_review_ui($d,$mid);echo '<p><a href="?v=directory_quality">Revisar el directorio por lotes</a></p></section>';
 }
+/* Manual duplicate audit: read-only, global active directory, no AI. */
+function dd_name(string $s):string{
+ $s=imp_norm($s);return trim(preg_replace('/\b(sociedad limitada unipersonal|sociedad limitada|sociedad anonima|s l u|s l|s a|slu|sl|sa)\b/u',' ',$s));
+}
+function dd_keys(array $e):array{
+ $names=array_values(array_unique(array_filter(array_map('dd_name',[$e['name']??'',$e['trade_name']??'']))));
+ $mail=array_map('strtolower',imp_mail((string)($e['emails']??'')));
+ return ['nif'=>array_filter([imp_nif($e['nif']??'')]),'name'=>$names,'phone'=>array_filter([aq_phone_key($e['phone']??'')]),'mail'=>$mail,'web'=>array_filter([aq_host($e['website']??'')]),'address'=>array_filter([aq_address_key($e['address']??'')])];
+}
+function dd_compare(array $a,array $b):array{
+ $why=[];$score=0;$weights=['nif'=>100,'name'=>55,'phone'=>40,'mail'=>45,'web'=>25,'address'=>20];
+ $labels=['nif'=>'NIF coincidente','name'=>'Nombre o marca normalizados','phone'=>'Teléfono coincidente','mail'=>'Correo coincidente','web'=>'Dominio web coincidente','address'=>'Dirección coincidente'];
+ foreach($weights as $k=>$w)if(array_intersect($a[$k],$b[$k])){$score+=$w;$why[]=$labels[$k];}
+ if(!array_intersect($a['name'],$b['name']))foreach($a['name'] as $x)foreach($b['name'] as $y){
+ if(min(strlen($x),strlen($y))<8||max(strlen($x),strlen($y))>160)continue;
+ $ratio=1-levenshtein($x,$y)/max(strlen($x),strlen($y));if($ratio>=0.84){$score+=35;$why[]='Denominación similar';break 2;}}
+ if($a['nif']&&$b['nif']&&!array_intersect($a['nif'],$b['nif'])){$score=min($score,54);$why[]='NIF diferentes: no fusionar sin comprobar';}
+ return [$score,$why];
+}
+function dd_ui(array $d):void{
+ require_admin();echo '<div class="workspace"><h1>Detección manual de duplicados</h1><p>Compara las empresas activas de todos los grupos. No utiliza IA, no modifica fichas y no elimina ni fusiona registros. Una coincidencia puede corresponder a diferentes delegaciones.</p><form method="get" class="switcher"><input type="hidden" name="v" value="directory_quality"><input type="hidden" name="duplicates" value="1"><input type="hidden" name="scan" value="1">';
+ select_field('threshold','Sensibilidad',['35'=>'Amplia (incluye nombres similares)','55'=>'Equilibrada','100'=>'Coincidencias fuertes'],(string)($_GET['threshold']??'55'));echo '<button>Buscar duplicados</button> <a class="button secondary" href="?v=directory_quality">Volver a revisión de fichas</a></form>';
+ if(($_GET['scan']??'')!=='1'){echo '</div>';return;}
+ $threshold=(int)($_GET['threshold']??55);if(!in_array($threshold,[35,55,100],true))$threshold=55;
+ $rows=[];foreach($d['companies'] as $id=>$e)if(company_active($d,(string)$id))$rows[(string)$id]=dd_keys($e);
+ $ids=array_keys($rows);$n=count($ids);$offset=max(0,(int)($_GET['offset']??0));$end=min($n,$offset+100);$hits=[];$total=0;
+ for($i=$offset;$i<$end;$i++)for($k=$i+1;$k<$n;$k++){[$score,$why]=dd_compare($rows[$ids[$i]],$rows[$ids[$k]]);if($score<$threshold)continue;$total++;if(count($hits)<300)$hits[]=[$score,$ids[$i],$ids[$k],$why];}
+ usort($hits,fn($a,$b)=>$b[0]<=>$a[0]);echo '<section class="card"><p>'.h($n).' fichas activas. Bloque '.h($offset+1).'–'.h($end).'. '.h($total).' parejas posibles en este bloque. Se muestran hasta 300; aumente la exigencia si hay más.</p>';
+ foreach($hits as [$score,$a,$b,$why]){echo '<details><summary>'.h($d['companies'][$a]['name'].' / '.$d['companies'][$b]['name']).' · '.h($score).' puntos</summary><p>'.h(implode(' · ',$why)).'</p><table><thead><tr><th>Campo</th><th>Ficha A</th><th>Ficha B</th></tr></thead><tbody>';
+ foreach(['name'=>'Razón social','trade_name'=>'Nombre comercial','nif'=>'NIF','municipality'=>'Municipio','locality'=>'Localidad','address'=>'Dirección','phone'=>'Teléfono','emails'=>'Correo','website'=>'Web'] as $k=>$label)echo '<tr><th>'.h($label).'</th><td>'.h($d['companies'][$a][$k]??'').'</td><td>'.h($d['companies'][$b][$k]??'').'</td></tr>';
+ echo '</tbody></table><p><a href="?v=directory&amp;mode=master&amp;e='.h(rawurlencode($a)).'">Abrir ficha A</a> · <a href="?v=directory&amp;mode=master&amp;e='.h(rawurlencode($b)).'">Abrir ficha B</a></p><p>Compruebe centros de trabajo y vínculos antes de archivar o corregir una ficha.</p></details>';}
+ if(!$total)echo '<p>No se han localizado coincidencias en este bloque con la sensibilidad elegida.</p>';
+ if($end<$n)echo '<a class="button" href="?v=directory_quality&amp;duplicates=1&amp;scan=1&amp;threshold='.h($threshold).'&amp;offset='.h($end).'">Analizar siguiente bloque</a>';
+ if($offset>0)echo ' <a class="button secondary" href="?v=directory_quality&amp;duplicates=1&amp;scan=1&amp;threshold='.h($threshold).'&amp;offset='.h(max(0,$offset-100)).'">Bloque anterior</a>';
+ echo '</section></div>';
+}
 function aq_ui(array $d):void{
+ require_admin();if(($_GET['duplicates']??'')==='1'){dd_ui($d);return;}echo '<p><a class="button secondary" href="?v=directory_quality&amp;duplicates=1">Detección manual de duplicados</a></p>';
  require_admin();$cid=$d['settings']['active'];aq_budget_ui($d);$filter=(string)($_GET['filter']??'unreviewed');if(!in_array($filter,['unreviewed','processed','errors','missing','pending','all'],true))$filter='unreviewed';$page=max(1,(int)($_GET['page']??1));
  $all=[];$incomplete=0;$pending=0;$complete=0;$due=0;$processed=0;foreach($d['companies'] as $mid=>$e){if(!company_active($d,(string)$mid))continue;$m=aq_basic_missing($e);$r=$d['directory_quality'][$mid]??[];$isPending=($r['state']??'')==='Pendiente de revisión';$needs=aq_review_due($e,$r);if($m)$incomplete++;else $complete++;if($isPending)$pending++;if($needs)$due++;else $processed++;if($filter==='all'||($filter==='processed'&&!$needs)||($filter==='errors'&&in_array($r['state']??'',['Error de consulta','Ficha modificada','Consultando'],true))||($filter==='unreviewed'&&$needs)||($filter==='missing'&&aq_missing($e))||($filter==='pending'&&$isPending))$all[$mid]=$e;}
  uasort($all,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));$pages=max(1,(int)ceil(count($all)/30));$page=min($page,$pages);
