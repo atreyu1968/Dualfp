@@ -2402,6 +2402,17 @@ function tp_query(array $j,array $step):string{
  $seen=[];foreach($j['rows'] as $r)$seen[]=$r['data']['name'];$seen=array_slice($seen,-60);
  return 'Prospección territorial de oficinas físicas del sector '.$j['sector'].' exclusivamente en '.$territory.'. Línea: '.$step['query'].'. Busca de forma amplia y prioriza empresas distintas, pequeñas y grandes. Comprueba dirección de oficina física y actividad, no meras ofertas de trabajo o cobertura comercial. Devuelve municipio, localidad y CP explícitos, nombre público, razón social si consta, teléfono y correo corporativos publicados, ambos imprescindibles para importar. Si una página no contiene ambos contactos, busca otras páginas y aporta filas adicionales de la misma empresa con fuentes exactas. No inventes correo ni teléfono. No supongas interés FEOE. '.($seen?'Empresas ya descubiertas en esta investigación pública: '.implode('; ',$seen).'. Prioriza otras empresas.':'');
 }
+function tp_contact_evidence_match(array $old,array $row,array $j,array $cat):bool{
+ if(!aq_identity($old,$row))return false;
+ if(tp_scope($row,$j['municipality'],$j['locality'],$cat)&&trim((string)($row['address']??''))!=='')return true;
+ // Contact-only pages must have a strong independent identity anchor.
+ foreach(['municipality','locality'] as $k){$a=location_norm($old[$k]??'');$b=location_norm($row[$k]??'');if($a!==''&&$b!==''&&$a!==$b)return false;}
+ $n=aq_corporate_nif($old['nif']??'');if($n!==''&&$n===aq_corporate_nif($row['nif']??''))return true;
+ $host=aq_host($old['website']??'');$source=aq_host($row['source']??'');
+ $names=array_filter(array_map('imp_norm',[$old['name']??'',$old['trade_name']??'']));
+ $other=array_filter(array_map('imp_norm',[$row['name']??'',$row['trade_name']??'']));
+ return $host!==''&&$host===$source&&(bool)array_intersect($names,$other);
+}
 function tp_ingest(array &$j,array $rows,array $d,array $cat,array $step):array{
  $stats=['received'=>count($rows),'new'=>0,'known'=>0,'repeated'=>0,'outside'=>0,'related'=>0,'verified'=>0];
  foreach($rows as $e){
@@ -2425,7 +2436,7 @@ function tp_ingest(array &$j,array $rows,array $d,array $cat,array $step):array{
   if($dup)$stats['known']++;else $stats['new']++;
  }
  if($step['kind']==='verify'){
-  $id=$step['candidate'];$r=&$j['rows'][$id];$matching=array_values(array_filter($rows,fn($e)=>is_array($e)&&aw_url($e['source']??'')&&tp_scope($e,$j['municipality'],$j['locality'],$cat)&&aq_identity($r['data'],$e)&&trim((string)($e['address']??''))!==''));
+  $id=$step['candidate'];$r=&$j['rows'][$id];$matching=array_values(array_filter($rows,fn($e)=>is_array($e)&&aw_url($e['source']??'')&&tp_contact_evidence_match($r['data'],$e,$j,$cat)));
   foreach(tp_contact_missing($r['data']) as $k)$r['data'][$k]='';foreach($matching as &$match)foreach(tp_contact_missing($match) as $k)$match[$k]='';unset($match);$col=aq_collect($r['data'],$matching);$r['verified']=true;$r['verification_matches']=$col['matches'];$r['verification_conflicts']=$col['conflicts'];$r['field_sources']??=[];
   foreach($matching as $e)$r['sources'][]=$e['source'];$r['sources']=array_values(array_unique($r['sources']));
   foreach($col['candidates'] as $k=>$v){$r['data'][$k]=$v['value'];$r['field_sources'][$k]=$v['source'];}
