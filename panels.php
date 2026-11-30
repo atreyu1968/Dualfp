@@ -2446,6 +2446,21 @@ function tp_ingest(array &$j,array $rows,array $d,array $cat,array $step):array{
  return $stats;
 }
 function tp_job(array $d,string $owner):?array{return $d['territorial_prospecting'][$owner]??null;}
+/* Read a single public HTTPS source without AI. Never follow redirects or access private networks. */
+function tp_source_read(string $url):array{
+ if(!aw_url($url)||!function_exists('curl_init'))return ['error'=>'Fuente o conexión no disponible'];
+ $p=parse_url($url);$host=strtolower($p['host']??'');
+ if(($p['scheme']??'')!=='https'||($p['port']??443)!==443||!preg_match('/^[a-z0-9.-]+\.[a-z]{2,63}$/D',$host))return ['error'=>'Solo se admiten fuentes HTTPS públicas con nombre de dominio'];
+ $ips=gethostbynamel($host);if(!$ips)return ['error'=>'No se pudo resolver el dominio'];
+ foreach($ips as $ip){if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE)||preg_match('/^(0\.|100\.(6[4-9]|[789][0-9]|1[01][0-9]|12[0-7])\.|169\.254\.|192\.0\.|198\.(18|19)\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.)/',$ip))return ['error'=>'Destino no público'];}
+ $body='';$ch=curl_init($url);curl_setopt_array($ch,[CURLOPT_RESOLVE=>[$host.':443:'.$ips[0]],CURLOPT_IPRESOLVE=>CURL_IPRESOLVE_V4,CURLOPT_PROXY=>'',CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>8,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_USERAGENT=>'DualFP-Conecta/4.0',CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>1048576)return 0;$body.=$chunk;return strlen($chunk);}]);
+ $ok=curl_exec($ch);$code=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);$type=(string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE);curl_close($ch);
+ if(!$ok||$code!==200||!preg_match('~^(text/html|text/plain|application/xhtml\+xml)~i',$type))return ['error'=>'Fuente no legible directamente (HTTP '.$code.'); abra el enlace y revise manualmente'];
+ $body=html_entity_decode($body,ENT_QUOTES|ENT_HTML5,'UTF-8');
+ preg_match_all('~[a-z0-9.!#$%&*+/=?^_{}|\~-]+@[a-z0-9.-]+\.[a-z]{2,63}~i',str_replace('mailto:','',$body),$matches);
+ $emails=[];foreach($matches[0]??[] as $mail){$mail=trim($mail,'.');if(filter_var($mail,FILTER_VALIDATE_EMAIL))$emails[strtolower($mail)]=true;if(count($emails)>=30)break;}
+ return ['emails'=>array_keys($emails)];
+}
 function tp_action(string $action,array &$d):string{
  require_admin();$owner=ai_owner();$cid=$d['settings']['active'];editable($d,$cid);$back='?v=territorial_prospecting';$j=tp_job($d,$owner);
  if($action==='tp_create'){
@@ -2472,6 +2487,23 @@ function tp_action(string $action,array &$d):string{
   if(field('confirm')!=='yes'||!empty($j['attempt']))fail('Confirme la ampliación; no debe haber consultas sin confirmar.',409);
   $extra=integer('extra',200);if($extra<1||$j['budget']+$extra>200)fail('Máximo acumulado de 200 peticiones por investigación.');
   $j['budget']+=$extra;if($j['state']==='Finalizada'&&tp_next($j))$j['state']='Preparada';$j['revision']=uid();$d['territorial_prospecting'][$owner]=$j;return $back;
+ }
+ if($action==='tp_resume'&&field('source_mode',20)!==''){
+  if(!empty($j['attempt'])||field('confirm')!=='yes'||!hash_equals($j['revision'],field('revision')))fail('Revise la investigación antes de analizar fuentes.',409);
+  $id=field('candidate',100);$url=field('source_url',1500);
+  if(!isset($j['rows'][$id])||!in_array($url,$j['rows'][$id]['sources']??[],true))fail('Fuente no asociada a esta candidata.');
+  $r=&$j['rows'][$id];if(!empty($r['imported']))fail('Ficha ya incorporada.');
+  if(field('source_mode',20)==='read'){
+   $cached=$r['source_reads'][$url]??null;
+   if(!$cached||time()-($cached['at']??0)>86400)$r['source_reads'][$url]=tp_source_read($url)+['at'=>time()];
+   flash('Fuente analizada sin API de IA. Revise las propuestas y su pertenencia a la empresa.');
+  }elseif(field('source_mode',20)==='accept'){
+   $mail=field('source_email',254);
+   if(!in_array($mail,$r['source_reads'][$url]['emails']??[],true)||!aw_public_mail($mail)||!in_array('emails',tp_contact_missing($r['data']),true))fail('Correo no disponible, no admitido por la política de contactos o ya completado.');
+   $r['data']['emails']=$mail;$r['field_sources']['emails']=$url;
+   flash('Correo corporativo confirmado y guardado.');
+  }else fail('Operación no válida.');
+  unset($r);$j['revision']=uid();$d['territorial_prospecting'][$owner]=$j;return $back;
  }
  if($action==='tp_resume'){
   if(field('confirm')!=='yes')fail('Confirme que ha revisado el consumo y desea continuar.');
@@ -2546,5 +2578,13 @@ function tp_ui(array $d):void{
  if(!empty($r['verification_matches']))echo '<p>Comprobación individual con coincidencia. Revise los datos.</p>';elseif($r['verified'])echo '<p>'.h($r['verification_error']??'Comprobación sin coincidencia inequívoca.').'</p>';else echo '<p>Sin comprobación individual adicional.</p>';
  if($r['imported'])echo '<p>Ya incorporada.</p>';elseif($dup){echo '<p>Posibles fichas existentes: ';foreach($dup as $x)echo '<a href="?v=shared_directory&amp;e='.h($x).'">'.h($d['companies'][$x]['name']).'</a> ';echo '</p>';}elseif($r['related']){echo '<p>Posible marca relacionada (teléfono y dirección coincidentes). Revise manualmente antes de crear fichas independientes.</p>';}elseif(!tp_contact_ready($r))echo '<p class="notice">Pendiente de contacto: '.h(implode(', ',array_map(fn($k)=>$k==='phone'?'teléfono':'correo',tp_contact_missing($e)))).'. No se puede importar. Búsquedas individuales: '.h(tp_contact_attempts($j,(string)$id)).'. '.(tp_contact_attempts($j,(string)$id)>=4?'Límite alcanzado; requiere revisión manual.':'Máximo: cuatro intentos.').'</p>';else echo '<label class="check"><input type="checkbox" name="selected[]" value="'.h($id).'"> He comprobado oficina, actividad, identidad, teléfono y correo; incorporar.</label>';
  echo '</details>';}
- echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la revisión de las fuentes de las candidatas seleccionadas.</label>';end_form('Incorporar seleccionadas');echo '</section><section class="card">';form_start('tp_discard',['job'=>$j['id']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Descartar los resultados restantes de esta investigación (no borra empresas incorporadas).</label>';end_form('Cerrar investigación');echo '</section></div>';
+ echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo la revisión de las fuentes de las candidatas seleccionadas.</label>';end_form('Incorporar seleccionadas');echo '</section>';
+ if(empty($j['attempt'])){echo '<section class="card"><h2>Analizar fuentes conocidas sin IA</h2><p>Seleccione una fuente por empresa. Los correos encontrados son propuestas: compruebe su titularidad antes de aceptarlos. No se descuentan peticiones API.</p>';
+ foreach($j['rows'] as $id=>$row){if(!empty($row['imported'])||!in_array('emails',tp_contact_missing($row['data']),true))continue;
+ echo '<details><summary>'.h($row['data']['name']).'</summary>';
+ foreach(array_slice($row['sources']??[],0,30) as $url){location_anchor($url,'Abrir fuente');$args=['job'=>$j['id'],'revision'=>$j['revision'],'candidate'=>$id,'source_url'=>$url,'confirm'=>'yes'];form_start('tp_resume',$args+['source_mode'=>'read']);end_form('Extraer correos de esta fuente');
+ $read=$row['source_reads'][$url]??null;if(!$read)continue;if(isset($read['error'])){echo '<p>'.h($read['error']).'</p>';continue;}if(empty($read['emails']))echo '<p>No se encontraron correos en el HTML recibido.</p>';
+ foreach($read['emails']??[] as $mail){echo '<p>'.h($mail).'</p>';if(aw_public_mail($mail)){form_start('tp_resume',array_diff_key($args,['confirm'=>true])+['source_mode'=>'accept','source_email'=>$mail]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> He comprobado que este correo pertenece a la empresa.</label>';end_form('Aceptar correo');}else echo '<p>No admitido por la política de buzones corporativos automáticos; revisar manualmente.</p>';}
+ }echo '</details>';}echo '</section>';}
+ echo '<section class="card">';form_start('tp_discard',['job'=>$j['id']]);echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Descartar los resultados restantes de esta investigación (no borra empresas incorporadas).</label>';end_form('Cerrar investigación');echo '</section></div>';
 }
