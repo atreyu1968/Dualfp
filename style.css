@@ -257,3 +257,8 @@ tr.needs-reactivation>td{background:#dbeafe!important;color:#1e40af}tr.needs-rea
 @media(max-width:600px){.public-ui header .bar{padding:5px 12px;gap:5px}.public-ui header .brand-lockup img{width:210px}.public-ui header .brand-lockup small{font-size:10px}.public-ui header nav{gap:4px 10px}.public-ui header nav a{font-size:12px;padding:5px 0}.public-ui header nav a.button{padding:5px 10px}}
 
 .public-ui header .brand-lockup small{display:block;width:100%;text-align:center;}
+
+/* Internal digital tags — orange, distinct from FEOE status indicators. */
+.private-ui .record-pill.directory-tag{display:inline-block;background:#ffedd5;color:#9a3412;border:1px solid #fdba74;border-radius:999px;padding:3px 8px;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;margin:2px 0;}
+.private-ui .directory-tag-editor{border-left:4px solid #f97316;}
+.private-ui .directory-tag-editor textarea{min-height:74px;}
