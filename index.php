@@ -277,6 +277,72 @@ function student_import_norm(string $value):string {
  return strtolower(strtr($value,['Á'=>'á','É'=>'é','Í'=>'í','Ó'=>'ó','Ú'=>'ú','Ü'=>'ü','Ñ'=>'ñ','À'=>'à','È'=>'è','Ì'=>'ì','Ò'=>'ò','Ù'=>'ù','Ç'=>'ç']));
 }
 function student_age(string $dob):?int{if($dob==='')return null;$dt=DateTimeImmutable::createFromFormat('!Y-m-d',$dob);$today=new DateTimeImmutable('today');return $dt&&$dt->format('Y-m-d')===$dob&&$dt<=$today?$dt->diff($today)->y:null;}
+// Read-only student directory filters, shared by screen and downloadable reports.
+function student_directory_input(string $key):string {
+ $v=$_GET[$key]??'';return is_string($v)?trim(substr($v,0,500)):'';
+}
+function student_directory_value(array $st,string $key):string {
+ $v=trim((string)($st[$key]??''));return $v===''?'__missing__':imp_norm($v);
+}
+function student_directory_company(array $d,array $st):string {
+ $id=(string)($st['company']??'');if($id==='')return 'Sin asignar';
+ $e=$d['companies'][master_id($id)]??[];return (string)($e['name']??'Empresa asignada');
+}
+function student_directory_state(array $st):string {
+ return ga_withdrawn($st)?'withdrawn':(!empty($st['company'])?'yes':'no');
+}
+function student_directory_state_label(array $st):string {
+ return ['yes'=>'Con empresa','no'=>'Sin asignar','withdrawn'=>'Renuncia FEOE'][student_directory_state($st)];
+}
+function student_directory_options(array $students,string $key):array {
+ $out=[];foreach($students as $st){$v=student_directory_value($st,$key);if($v!=='__missing__'&&!isset($out[$v]))$out[$v]=trim((string)$st[$key]);}
+ uasort($out,fn($a,$b)=>strnatcasecmp(imp_norm($a),imp_norm($b)));$out['__missing__']='Sin indicar';return $out;
+}
+function student_directory_filter(array $d,string $cid):array {
+ $c=course($d,$cid);$gs=groups($c);$all=$d['students'][$cid]??[];
+ $m=student_directory_input('sf_municipality');$l=student_directory_input('sf_locality');$g=student_directory_input('sf_group');$state=student_directory_input('sf_state');$q=student_directory_input('sf_q');$sort=student_directory_input('sf_sort')?:'municipality';
+ $municipalities=student_directory_options($all,'municipality');
+ $localities=student_directory_options($all,'locality');
+ $states=['yes'=>'Con empresa','no'=>'Sin asignar','withdrawn'=>'Renuncia FEOE'];
+ $sorts=['municipality'=>'Municipio, localidad y apellidos','locality'=>'Localidad y apellidos','name'=>'Apellidos y nombre','group'=>'Grupo y apellidos','code'=>'Código de lista','municipality_desc'=>'Municipio (Z–A) y apellidos'];
+ if(!isset($sorts[$sort]))$sort='municipality';
+ $rows=array_filter($all,function($st)use($d,$gs,$m,$l,$g,$state,$q){
+  if($m!==''&&student_directory_value($st,'municipality')!==$m)return false;
+  if($l!==''&&student_directory_value($st,'locality')!==$l)return false;
+  if($g!==''&&($st['group']??'')!==$g)return false;
+  if($state!==''&&student_directory_state($st)!==$state)return false;
+  $hay=implode(' ',[$st['name']??'',$st['given_name']??'',$st['surname']??'',$st['list_code']??'',$st['zone']??'',$st['municipality']??'',$st['locality']??'',$st['postal_code']??'',$gs[$st['group']??'']??'',student_directory_company($d,$st)]);
+  return $q===''||str_contains(imp_norm($hay),imp_norm($q));
+ });
+ $cmp=function($a,$b,$key,$desc=false){$x=trim((string)($a[$key]??''));$y=trim((string)($b[$key]??''));if($x===''||$y==='')return ($x==='')<=>($y==='');$n=strnatcasecmp(imp_norm($x),imp_norm($y));return $desc?-$n:$n;};
+ uasort($rows,function($a,$b)use($sort,$cmp,$gs){
+  $n=match($sort){
+   'municipality','municipality_desc'=>$cmp($a,$b,'municipality',$sort==='municipality_desc')?:$cmp($a,$b,'locality'),
+   'locality'=>$cmp($a,$b,'locality')?:$cmp($a,$b,'municipality'),
+   'group'=>strnatcasecmp(imp_norm($gs[$a['group']??'']??''),imp_norm($gs[$b['group']??'']??'')),
+   'code'=>$cmp($a,$b,'list_code'),default=>0};
+  return $n?:$cmp($a,$b,'name')?:$cmp($a,$b,'list_code');
+ });
+ $summary=[];foreach($rows as $st){$k=student_directory_value($st,'municipality');$summary[$k]=($summary[$k]??0)+1;}
+ return compact('c','gs','all','rows','municipalities','localities','states','sorts','m','l','g','state','q','sort','summary');
+}
+function student_directory_export(array $d,string $cid,array $f,string $format):never {
+ require_admin();$rows=[['Código','Alumno/a','Grupo','Municipio','Localidad','Código postal','Estado FEOE','Empresa']];
+ foreach($f['rows'] as $st)$rows[]=[$st['list_code']??'',$st['name']??'',$f['gs'][$st['group']??'']??'',$st['municipality']??'',$st['locality']??'',$st['postal_code']??'',student_directory_state_label($st),student_directory_state($st)==='withdrawn'?'':student_directory_company($d,$st)];
+ $name='informe-alumnado-'.date('Y-m-d');
+ if($format==='csv')download($name.'.csv',csv($rows),'text/csv; charset=UTF-8');
+ if($format!=='html')fail('Formato de informe inválido');
+ $labels=['Curso'=>$f['c']['name']??$cid,'Grupo'=>$f['g']===''?'Todos':($f['gs'][$f['g']]??$f['g']),'Municipio'=>$f['m']===''?'Todos':($f['municipalities'][$f['m']]??$f['m']),'Localidad'=>$f['l']===''?'Todas':($f['localities'][$f['l']]??$f['l']),'Estado'=>$f['state']===''?'Todos':($f['states'][$f['state']]??$f['state']),'Búsqueda'=>$f['q']===''?'Sin filtro':$f['q'],'Orden'=>$f['sorts'][$f['sort']]];
+ $html='<!doctype html><html lang="es"><meta charset="utf-8"><title>Informe de alumnado · DualFP Conecta</title><style>body{font:13px Arial,sans-serif;color:#17283f;margin:24px}h1{font-size:23px}h2{font-size:16px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;overflow-wrap:anywhere}th{background:#e8eef5}tr:nth-child(even){background:#f6f8fa}small{color:#425466}@page{size:A4 landscape;margin:12mm}@media print{body{margin:0}.screen{display:none}thead{display:table-header-group}tr{break-inside:avoid}}</style><body><h1>DualFP Conecta · Informe de alumnado</h1><p>Administración y Gestión · '.h($d['settings']['center']??'').'</p><p><strong>'.count($f['rows']).' registros</strong> · '.h(date('d/m/Y H:i')).' · Uso interno docente</p><p class="screen">Para guardar en PDF: Ctrl+P → Guardar como PDF.</p><h2>Filtros aplicados</h2><p>';
+ foreach($labels as $k=>$v)$html.='<strong>'.h($k).':</strong> '.h($v).' &nbsp; ';
+ $html.='</p><h2>Distribución por municipio</h2><table><thead><tr><th>Municipio</th><th>Alumnos</th></tr></thead><tbody>';
+ foreach($f['municipalities'] as $k=>$v)if(isset($f['summary'][$k]))$html.='<tr><td>'.h($v).'</td><td>'.(int)$f['summary'][$k].'</td></tr>';
+ $html.='</tbody></table><h2>Relación de alumnado</h2><table><thead><tr>';foreach($rows[0] as $v)$html.='<th>'.h($v).'</th>';$html.='</tr></thead><tbody>';
+ foreach(array_slice($rows,1) as $row){$html.='<tr>';foreach($row as $v)$html.='<td>'.h($v).'</td>';$html.='</tr>';}
+ $html.='</tbody></table><small>Documento de uso interno. No difundir fuera del ámbito autorizado.</small></body></html>';
+ download($name.'.html',$html,'text/html; charset=UTF-8');
+}
+if($view==='students'&&isset($_GET['report'])){require_admin();student_directory_export($d,$cid,student_directory_filter($d,$cid),student_directory_input('report'));}
 if($view==='student_csv_template'){require_admin();download('plantilla-alumnado.csv',csv([['codigo','numero_lista','nombre','apellidos','tipo_documento','documento','nuss','fecha_nacimiento','edad','telefono','telefono_sms','correo','municipio','localidad','codigo_postal']]),'text/csv; charset=UTF-8');}
 if($view==='student_private_export'){require_admin();course($d,$cid);$rows=[['Código','Nombre','Grupo','Tipo documento','DNI/NIE/Pasaporte','NUSS','Fecha nacimiento','Edad']];foreach($d['students'][$cid]??[] as $id=>$st)$rows[]=[$id,$st['name'],$d['courses'][$cid]['groups'][$st['group']]['name']??'',$st['student_document_type']??'',$st['student_document']??'',$st['nuss']??'',$st['birth_date']??'',student_age($st['birth_date']??'')??''];download('alumnado-privado.csv',csv($rows),'text/csv; charset=UTF-8');}
 if($view==='import_template'){require_admin();download('plantilla-empresas.csv',csv([array_values(imp_headers())]),'text/csv; charset=UTF-8');}
@@ -419,8 +485,15 @@ function upload_form(string $cid,string $eid,array $options=[]): void {global $d
 <?php else: ?>
 <div class="metrics"><?php panel_metric('Alumnado',count($students));panel_metric('Con empresa',count(array_filter($students,fn($s)=>!empty($s['company']))));panel_metric('Sin asignar',count(array_filter($students,fn($s)=>empty($s['company'])&&!ga_withdrawn($s))));panel_metric('Renuncias',count(array_filter($students,'ga_withdrawn')));?></div>
 <section class="card"><div class="record-toolbar"><h2>Directorio de alumnado</h2><div class="actions"><?php if($ed&&$gs){echo '<a class="button" href="'.h($base.'&mode=new').'">+ Nuevo alumno</a><a class="button secondary" href="'.h($base.'&mode=import').'">Importar CSV</a>';}echo '<a class="button secondary" href="'.h($base.'&mode=trash').'">Papelera de alumnado</a>';a('student_private_export','Exportar CSV privado',$cid,'','button secondary');?></div></div>
-<div class="fields"><label>Buscar alumno<input id="record-search" placeholder="Nombre, código o localidad"></label><label>Grupo<select id="record-group"><option value="">Todos los grupos</option><?php foreach($gs as $key=>$label)echo '<option value="'.h($key).'">'.h($label).'</option>';?></select></label><label>Asignación<select id="record-state"><option value="">Todas</option><option value="yes">Con empresa</option><option value="no">Sin asignar</option><option value="withdrawn">Renuncia FEOE</option></select></label></div><p id="record-count" role="status"></p>
-<div class="scroll"><table class="record-table" id="record-list"><thead><tr><th>Código</th><th>Alumno/a</th><th>Grupo</th><th>Residencia</th><th>Empresa</th><th>Acción</th></tr></thead><tbody><?php foreach($students as $key=>$st){$href=$base.'&sid='.rawurlencode((string)$key);echo '<tr data-group="'.h($st['group']).'" data-state="'.(ga_withdrawn($st)?'withdrawn':(!empty($st['company'])?'yes':'no')).'"><td>'.h($st['list_code']??'—').'</td><td><a class="record-name" href="'.h($href).'">'.h($st['name']?:$key).'</a></td><td>'.h($gs[$st['group']]??'').'</td><td>'.h($st['zone']??'').'</td><td><span class="record-pill '.(!empty($st['company'])?'assigned':'pending').'">'.h(ga_withdrawn($st)?'Renuncia FEOE':($companies[$st['company']]??'Sin asignar')).'</span></td><td><a class="button secondary" href="'.h($href).'">Abrir ficha</a></td></tr>';}?></tbody></table></div></section>
+<?php $sf=student_directory_filter($d,$cid); ?>
+<form method="get" action="index.php"><input type="hidden" name="v" value="students"><input type="hidden" name="c" value="<?=h($cid)?>">
+<div class="fields"><label>Buscar alumno<input name="sf_q" value="<?=h($sf['q'])?>" placeholder="Nombre, código, empresa o localidad"></label>
+<?php select_field('sf_group','Grupo',[''=>'Todos los grupos']+$sf['gs'],$sf['g']);select_field('sf_municipality','Municipio de residencia',[''=>'Todos los municipios']+$sf['municipalities'],$sf['m']);select_field('sf_locality','Localidad',[''=>'Todas las localidades']+$sf['localities'],$sf['l']);select_field('sf_state','Asignación',[''=>'Todas']+$sf['states'],$sf['state']);select_field('sf_sort','Ordenar por',$sf['sorts'],$sf['sort']);?>
+</div><div class="actions"><button type="submit">Aplicar filtros</button><a class="button secondary" href="<?=h($base)?>">Limpiar filtros</a><button type="submit" class="secondary" name="report" value="csv">Descargar CSV filtrado</button><button type="submit" class="secondary" name="report" value="html">Descargar informe imprimible</button></div>
+<p><small>El informe imprimible se puede guardar en PDF desde el navegador. Los informes filtrados no incluyen DNI ni NUSS.</small></p></form>
+<p role="status"><strong><?=count($sf['rows'])?> de <?=count($sf['all'])?> alumnos</strong> · Resultados de los filtros aplicados</p>
+<details class="card"><summary>Distribución por municipio de los resultados</summary><div class="scroll"><table><thead><tr><th>Municipio</th><th>Alumnos</th></tr></thead><tbody><?php foreach($sf['municipalities'] as $k=>$label)if(isset($sf['summary'][$k]))echo '<tr><td>'.h($label).'</td><td>'.(int)$sf['summary'][$k].'</td></tr>';?></tbody></table></div></details>
+<div class="scroll"><table class="record-table" id="student-filtered-list"><thead><tr><th>Código</th><th>Alumno/a</th><th>Grupo</th><th>Municipio</th><th>Localidad</th><th>Código postal</th><th>Estado FEOE</th><th>Empresa</th><th>Acción</th></tr></thead><tbody><?php foreach($sf['rows'] as $key=>$st){$href=$base.'&sid='.rawurlencode((string)$key);echo '<tr><td>'.h($st['list_code']??'—').'</td><td><a class="record-name" href="'.h($href).'">'.h($st['name']?:$key).'</a></td><td>'.h($gs[$st['group']]??'').'</td><td>'.h(($st['municipality']??'')?:'Sin indicar').'</td><td>'.h(($st['locality']??'')?:'Sin indicar').'</td><td>'.h($st['postal_code']??'').'</td><td><span class="record-pill '.(student_directory_state($st)==='yes'?'assigned':'pending').'">'.h(student_directory_state_label($st)).'</span></td><td>'.h(student_directory_state($st)==='withdrawn'?'—':student_directory_company($d,$st)).'</td><td><a class="button secondary" href="'.h($href).'">Abrir ficha</a></td></tr>';}if(!$sf['rows'])echo '<tr><td colspan="9">No hay alumnos que coincidan con los filtros.</td></tr>';?></tbody></table></div></section>
 <?php endif; ?>
 <?php elseif($view==='documents'): common_doc_panel($d,$cid,true);bd_panel($d,$cid,'',$ed); ?><section class="card"><h2>Expediente de <?=h($c['name'])?></h2><p>Descarga todos los documentos, fichas empresariales, seguimiento y alumnado del curso.</p><?php a('export','Descargar expediente ZIP',$cid,'','button');doc_list($d,$cid,'',$ed);if($ed){echo '<h3>Incorporar documentación</h3>';$choices=[''=>'General del curso (solo centro)'];foreach($links as $id=>$l)$choices[$id]=collaboration_label($d,$cid,(string)$id);upload_form($cid,'',$choices);}echo '<h3>Expedientes por empresa</h3>';foreach($links as $id=>$l){echo '<p>';a('export',(course_company_profile($d,$cid,(string)$id,$l))['name'].' · ZIP',$cid,$id);echo '</p>';}?><p><a href="https://www.gobiernodecanarias.org/boc/2025/176/3174.html" target="_blank" rel="noopener noreferrer">Modelo oficial de convenio (BOC)</a></p></section>
 <?php else: echo '<p>Sección no encontrada.</p>';endif;?></div><?php endif; ?>
