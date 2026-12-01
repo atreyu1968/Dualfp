@@ -47,3 +47,24 @@ $_SESSION=['role'=>'company','company'=>'T2'];$doc['shared']=true;check(!auth_do
 $dir=sys_get_temp_dir().'/fpdual-multi-'.uid();mkdir($dir,0700);
 try{save_db($dir,$d);$restored=load_db($dir);check(company_links($restored,$c,$e)===company_links($d,$c,$e),'persistencia sin modificar identificadores históricos');}
 finally{foreach(glob($dir.'/*') as $f)unlink($f);rmdir($dir);}
+
+
+/* Regression: teacher-created digital tags survive the same JSON save used by the app. */
+$_SESSION=['role'=>'tutor','account'=>'teacher'];
+$studentBefore=$d['students'][$c]['A01'];$companyBefore=$d['companies'][$e];
+$studentTags=dt_parse_input("NUSS solicitado,\nPendiente de documentación");
+$companyTags=dt_parse_input("Colaboradora habitual, Prioritaria");
+check(count($studentTags)===2&&count($companyTags)===2,'dos etiquetas distintas por ficha');
+check(dt_write_tags($d,'student',$c,'A01',$studentTags),'tutor guarda etiquetas de su grupo');
+check(dt_write_tags($d,'company',$c,$e,$companyTags),'tutor guarda etiquetas de empresa compartida');
+check($d['students'][$c]['A01']===$studentBefore&&$d['companies'][$e]===$companyBefore,'guardado exclusivo no cambia ficha ni asignaciones');
+check(!dt_write_tags($d,'student',$c,'A01',$studentTags),'guardar sin cambios es idempotente');
+$dir=sys_get_temp_dir().'/fpdual-tags-'.uid();mkdir($dir,0700);
+try{
+ save_db($dir,$d);$restored=load_db($dir);$_SESSION=['role'=>'admin'];
+ check($restored['directory_tags']['students'][$c]['A01']===$studentTags,'administrador recupera etiquetas de alumnado del tutor');
+ check($restored['directory_tags']['companies'][$e]===$companyTags,'administrador recupera etiquetas empresariales del tutor');
+ $tagAudit=array_values(array_filter($restored['audit'],fn($r)=>str_contains($r['event']??'','Etiquetas internas de búsqueda actualizadas')));
+ check(count($tagAudit)===2&&$tagAudit[0]['role']==='tutor'&&$tagAudit[1]['role']==='tutor','auditoría conserva el rol del tutor');
+}
+finally{foreach(glob($dir.'/*') as $f)unlink($f);rmdir($dir);}
