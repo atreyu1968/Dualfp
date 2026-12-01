@@ -296,3 +296,22 @@ for(const button of document.querySelectorAll('[data-ps-select]')){
   for(const item of form.querySelectorAll('input[name="references[]"]:not(:disabled), input[name="professional_ids[]"]:not(:disabled), input[name="result_ids[]"]:not(:disabled), input[name="discovery_company_ids[]"]:not(:disabled), input[name="discovery_research_ids[]"]:not(:disabled), input[name="discovery_pairs[]"]:not(:disabled), input[name="discovery_create_ids[]"]:not(:disabled)'))item.checked=button.dataset.psSelect==='all';
  });
 }
+
+
+// Label printing uses a dedicated read-only POST, never the directory trash form.
+for(const form of document.querySelectorAll('form[data-label-kind]')){
+ const kind=form.dataset.labelKind;
+ const rows=()=>[...document.querySelectorAll(kind==='student'?'#student-filtered-list tbody tr[data-label-id]':'#directory tbody tr')].filter(r=>!r.hidden);
+ const box=r=>r.querySelector(kind==='student'?'.student-label-check':'.dir-select');
+ const status=form.querySelector('[data-label-status]');
+ const all=form.querySelector('[data-label-select-all]'),none=form.querySelector('[data-label-clear]');
+ if(all)all.addEventListener('click',()=>{rows().forEach(r=>{const c=box(r);if(c)c.checked=true;});});
+ if(none)none.addEventListener('click',()=>{rows().forEach(r=>{const c=box(r);if(c)c.checked=false;});});
+ form.addEventListener('submit',e=>{
+  const selected=form.elements.label_scope.value==='selected';
+  const ids=[...new Set(rows().map(r=>{const c=box(r);return c&&(!selected||c.checked)?c.value:'';}).filter(Boolean))];
+  if(!ids.length||ids.length>1000){e.preventDefault();status.textContent=ids.length?'Máximo 1.000 etiquetas por descarga. Reduzca los filtros.':'No hay fichas visibles que cumplan la selección.';return;}
+  form.elements.label_ids.value=JSON.stringify(ids);
+  status.textContent=ids.length+' etiquetas preparadas para descargar.';
+ });
+}
