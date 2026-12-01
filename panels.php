@@ -393,6 +393,32 @@ function ct_team(array $d,string $cid,string $gid):void{
 }
 
 /* Shared directory: only confirmed allocations create course/group links. */
+// Shared tag persistence: called by both dedicated and normal record forms.
+function dt_parse_input(string $raw):array {
+ $tags=[];
+ if(!preg_match('//u',$raw)||preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$raw))fail('Texto de etiquetas inválido');
+ foreach(preg_split('/[,\r\n]+/',$raw) as $tag){$tag=trim(preg_replace('/\s+/u',' ',$tag));if($tag==='')continue;if(strlen($tag)>240||(function_exists('mb_strlen')?mb_strlen($tag,'UTF-8'):preg_match_all('/./us',$tag))>60)fail('Cada etiqueta admite hasta 60 caracteres');$key=imp_norm($tag);if($key===''||$key==='__none__')fail('Etiqueta inválida');$tags[$key]=$tag;}
+ if(count($tags)>20)fail('Máximo de 20 etiquetas por ficha');
+ return $tags;
+}
+function dt_write_tags(array &$d,string $kind,string $cid,string $id,array $tags):bool {
+ $role=$_SESSION['role']??'';
+ if(!in_array($role,['admin','tutor'],true)||!isset($d['courses'][$cid])||!empty($d['courses'][$cid]['closed'])||($role==='tutor'&&$cid!==($d['settings']['active']??'')))fail('Curso o perfil no autorizado para etiquetas',403);
+ if($kind==='student'){
+  $st=$d['students'][$cid][$id]??null;if(!$st)fail('Alumno inexistente',404);if($role==='tutor')tutor_scope($d,$cid,(string)$st['group']);
+  $previous=$d['directory_tags']['students'][$cid][$id]??[];
+  if($previous===$tags)return false;
+  $d['directory_tags']['students'][$cid][$id]=$tags;
+ }elseif($kind==='company'){
+  if(master_id($id)!==$id||!company_active($d,$id))fail('Empresa no disponible',404);
+  $previous=$d['directory_tags']['companies'][$id]??[];
+  if($previous===$tags)return false;
+  $d['directory_tags']['companies'][$id]=$tags;
+ }else fail('Tipo de ficha inválido');
+ audit($d,'Etiquetas internas de búsqueda actualizadas · '.$kind.' · '.count($tags).' etiquetas',$cid,$kind==='company'?$id:'');
+ return true;
+}
+
 function sd_actor():string{if(!in_array($_SESSION['role']??'',['admin','tutor'],true))fail('Acceso reservado al profesorado',403);return ct_owner();}
 function sd_offer(array &$d,string $cid,string $mid,array $r):void{$d['directory_offers'][$cid][$mid][uid()]=$r+['at'=>date(DATE_ATOM)];}
 function sd_action(string $action,array &$d):string{
@@ -405,6 +431,7 @@ function sd_action(string $action,array &$d):string{
   foreach(preg_split('/[;,\s]+/',$patch['emails'],-1,PREG_SPLIT_NO_EMPTY) as $mail)if(!filter_var($mail,FILTER_VALIDATE_EMAIL))fail('Correo no válido');
   $others=$d['companies'];unset($others[$mid]);if(imp_matches(imp_index($others),$patch+['sites'=>[]]))fail('Posible duplicado: revise el directorio');
   if($mid==='')$mid=uid();$d['companies'][$mid]=array_replace(['kind'=>'Empresa','sites'=>[],'tutors'=>[]],$old,$patch);
+  if(array_key_exists('tag_text',$_POST))dt_write_tags($d,'company',$cid,$mid,dt_parse_input(field('tag_text',5000)));
   $d['directory_changes'][$mid][]=['actor'=>$actor,'at'=>date(DATE_ATOM),'before'=>array_intersect_key($old,$patch),'after'=>$patch];audit($d,'Ficha empresarial compartida actualizada · '.$actor,$cid,$mid);flash('Ficha guardada sin vinculación automática a grupos.');return $url.'&e='.rawurlencode($mid);
  }
  if(!company_active($d,$mid))fail('Empresa no disponible',404);
@@ -432,8 +459,8 @@ function sd_ui(array $d,string $cid):void{
  echo '<div class="workspace"><div class="record-toolbar"><h1>Directorio general compartido</h1><a class="button secondary" href="'.h($url).'">Listado</a>';if($ed)echo '<a class="button" href="'.h($url.'&new=1').'">+ Nueva empresa</a>';if(($_SESSION['role']??'')==='admin'){echo '<a class="button secondary" href="'.h(panel_url('directory',$cid).'&manage=1&state=active').'">Gestionar y eliminar empresas</a><a class="button secondary" href="'.h(panel_url('directory',$cid).'&manage=1&state=trash').'">Papelera de empresas</a>';if($mid!=='')echo '<a class="button secondary" href="'.h(panel_url('directory',$cid).'&mode=master&e='.rawurlencode(master_id($mid))).'">Abrir ficha de administración</a>';}echo '</div><p>Las fichas son comunes al centro; solo las plazas pactadas generan una colaboración de grupo.</p>';
  if($mid!==''||$new){
   $e=$mid!==''?company($d,$mid):[];if($mid!==''&&!company_active($d,$mid))fail('Empresa retirada',403);
-  echo '<section class="card"><h2>'.h($e['name']??'Nueva empresa').'</h2>';if($ed){form_start('sd_save',['c'=>$cid,'e'=>$mid]);echo '<div class="fields">';foreach(['name'=>'Razón social','trade_name'=>'Nombre comercial (opcional)','nif'=>'NIF','sector'=>'Actividad','emails'=>'Correos profesionales','phone'=>'Teléfono','contact'=>'Contacto','website'=>'Web'] as $k=>$label)input($k,$label,$e[$k]??'');echo '</div>';company_location_fields($e);end_form('Guardar ficha general');}else echo '<p>'.h($e['zone']??'').'</p>';echo '</section>';
-  if($mid!==''){dt_form($d,'company',$cid,master_id($mid),$ed);company_offer_panel($d,$cid,$mid,false,true);cv_panel($d,$mid,($_SESSION['role']??'')==='admin');bt_team($d,$mid);if(($_SESSION['role']??'')==='admin')aq_company_panel($d,$mid);else au_panel($d,$cid,$mid,$ed);}if($mid!==''&&$ed){$gs=($_SESSION['role']??'')==='admin'?groups(course($d,$cid)):array_map(fn($g)=>$g['name'],tutor_groups($d,$cid));echo '<div class="two"><section class="card"><h2>Plazas pactadas</h2>';if($gs){form_start('sd_allocate',['c'=>$cid,'e'=>$mid]);select_field('group','Grupo autorizado',$gs);input('confirmed','Total de plazas confirmadas para ese grupo',1,'number');area('note','Evidencia del acuerdo, fecha y condiciones');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el acuerdo con la empresa y que no duplico plazas.</label>';end_form('Registrar plazas');}echo '</section><section class="card"><h2>Contactos y prospección</h2>';form_start('sd_contact',['c'=>$cid,'e'=>$mid]);select_field('type','Canal',array_combine($x=['Llamada','Visita','Correo directo','Reunión','Otro'],$x));area('note','Resultado');end_form('Registrar contacto');form_start('sd_request',['c'=>$cid,'e'=>$mid]);area('note','Motivo de propuesta de primer contacto');end_form('Proponer al administrador');echo '</section></div>';
+  echo '<section class="card"><h2>'.h($e['name']??'Nueva empresa').'</h2>';if($ed){form_start('sd_save',['c'=>$cid,'e'=>$mid]);echo '<div class="fields">';foreach(['name'=>'Razón social','trade_name'=>'Nombre comercial (opcional)','nif'=>'NIF','sector'=>'Actividad','emails'=>'Correos profesionales','phone'=>'Teléfono','contact'=>'Contacto','website'=>'Web'] as $k=>$label)input($k,$label,$e[$k]??'');echo '</div>';company_location_fields($e);dt_inline_editor($d,'company',$cid,$mid);end_form('Guardar ficha general y etiquetas');}else echo '<p>'.h($e['zone']??'').'</p>';echo '</section>';
+  if($mid!==''){if(!$ed)dt_form($d,'company',$cid,master_id($mid),false);company_offer_panel($d,$cid,$mid,false,true);cv_panel($d,$mid,($_SESSION['role']??'')==='admin');bt_team($d,$mid);if(($_SESSION['role']??'')==='admin')aq_company_panel($d,$mid);else au_panel($d,$cid,$mid,$ed);}if($mid!==''&&$ed){$gs=($_SESSION['role']??'')==='admin'?groups(course($d,$cid)):array_map(fn($g)=>$g['name'],tutor_groups($d,$cid));echo '<div class="two"><section class="card"><h2>Plazas pactadas</h2>';if($gs){form_start('sd_allocate',['c'=>$cid,'e'=>$mid]);select_field('group','Grupo autorizado',$gs);input('confirmed','Total de plazas confirmadas para ese grupo',1,'number');area('note','Evidencia del acuerdo, fecha y condiciones');echo '<label class="check"><input type="checkbox" name="confirm" value="yes" required> Confirmo el acuerdo con la empresa y que no duplico plazas.</label>';end_form('Registrar plazas');}echo '</section><section class="card"><h2>Contactos y prospección</h2>';form_start('sd_contact',['c'=>$cid,'e'=>$mid]);select_field('type','Canal',array_combine($x=['Llamada','Visita','Correo directo','Reunión','Otro'],$x));area('note','Resultado');end_form('Registrar contacto');form_start('sd_request',['c'=>$cid,'e'=>$mid]);area('note','Motivo de propuesta de primer contacto');end_form('Proponer al administrador');echo '</section></div>';
   foreach(array_reverse($d['directory_contacts'][$cid][$mid]??[]) as $r)echo '<p class="event">'.h($r['at'].' · '.$r['type'].' · '.$r['note']).'</p>';
   foreach($d['directory_requests'][$cid][$mid]??[] as $r)if(($_SESSION['role']??'')==='admin'||$r['actor']===$actor)echo '<p>'.h('Primer contacto: '.$r['state'].' · '.$r['at']).'</p>';
   }
